@@ -85,6 +85,7 @@ import {
   savePushSubscriptionRemote,
   sendInviteNotificationRemote,
   sendPasswordResetEmail,
+  sendStepAddedNotificationRemote,
   signInWithGoogleOAuth,
   signInWithMagicLink,
   signInWithPassword,
@@ -1616,8 +1617,25 @@ export function TripProvider({ children }: { children: ReactNode }) {
           expenses: nextExpenses,
         };
       });
+
+      if (authRequired && authUserRef.current && bundleRef.current.code && canEditRef.current) {
+        const currentState = bundleRef.current.state;
+        const targetDay = days.find((d) => d.id === stepInput.dayId);
+        const dayLabel = targetDay
+          ? `${lang === 'fr' ? 'Jour' : 'Day'} ${targetDay.dayNumber}`
+          : '';
+        void sendStepAddedNotificationRemote({
+          familyCode: bundleRef.current.code,
+          tripTitle: currentState.meta.title || bundleRef.current.code,
+          dayId: stepInput.dayId,
+          dayLabel,
+          stepTitle: stepInput.title,
+          timeStart: stepInput.timeStart,
+          language: lang,
+        });
+      }
     },
-    [mutate]
+    [authRequired, days, lang, mutate]
   );
 
   const updateStep = useCallback(

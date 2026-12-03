@@ -865,9 +865,31 @@ export async function sendInviteNotificationRemote(payload: {
   const client = await getSupabaseClient();
   if (!client) return;
   try {
-    await client.functions.invoke('notify-invite', { body: payload });
+    await client.functions.invoke('notify-invite', {
+      body: { event: 'invite', ...payload },
+    });
   } catch {
     // Non-blocking: invitation is already saved in trip_members
+  }
+}
+
+export async function sendStepAddedNotificationRemote(payload: {
+  familyCode: string;
+  tripTitle: string;
+  dayId: string;
+  dayLabel: string;
+  stepTitle: string;
+  timeStart?: string;
+  language: 'fr' | 'en';
+}): Promise<void> {
+  const client = await getSupabaseClient();
+  if (!client) return;
+  try {
+    await client.functions.invoke('notify-invite', {
+      body: { event: 'step_added', ...payload },
+    });
+  } catch {
+    // Non-blocking: step is already saved in trip_sync
   }
 }
 

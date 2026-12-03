@@ -724,7 +724,7 @@ export const UI_TEXT = {
       notifDisabled: 'Off',
       notifBlocked: 'Blocked',
       notifDesc:
-        'Receive a notification on this device whenever someone invites you to a new trip.',
+        'Receive a notification on this device for trip invitations and whenever a new step is added to a shared trip plan.',
       notifEnableBtn: 'Enable notifications',
       notifDisableBtn: 'Turn off on this device',
       notifIosHint:

@@ -38,7 +38,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { status: 204, headers: CORS_HEADERS });
+    return new Response('ok', { status: 200, headers: CORS_HEADERS });
   }
 
   if (req.method !== 'POST') {

@@ -162,7 +162,7 @@ function sanitizeString(value: unknown, fallback = ''): string {
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { status: 204, headers: CORS_HEADERS });
+    return new Response('ok', { status: 200, headers: CORS_HEADERS });
   }
 
   if (req.method !== 'POST') {

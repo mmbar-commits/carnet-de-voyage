@@ -17,6 +17,7 @@ export default defineConfig({
         'pwa-512x512.png',
         'pwa-maskable-192x192.png',
         'pwa-maskable-512x512.png',
+        'push-sw.js',
       ],
       manifest: {
         name: 'Carnet de Voyage',
@@ -58,6 +59,7 @@ export default defineConfig({
         ],
       },
       workbox: {
+        importScripts: ['push-sw.js'],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest}'],
         runtimeCaching: [
           {

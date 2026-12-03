@@ -315,6 +315,22 @@ export const UI_TEXT = {
       languageDetectedPrefix: 'Langue détectée sur cet appareil :',
       languageContentNote:
         'Les notes, étapes et dépenses saisies restent dans la langue où elles ont été écrites.',
+      notifTitle: 'Notifications',
+      notifEnabled: 'Activées',
+      notifDisabled: 'Désactivées',
+      notifBlocked: 'Bloquées',
+      notifDesc:
+        'Recevez une notification sur cet appareil lorsqu’un proche vous invite à rejoindre un nouveau voyage.',
+      notifEnableBtn: 'Activer les notifications',
+      notifDisableBtn: 'Désactiver sur cet appareil',
+      notifIosHint:
+        'Sur iPhone / iPad, ajoutez d’abord l’application sur votre écran d’accueil (Safari → Partager ⬆︎ → Sur l’écran d’accueil) pour activer les notifications.',
+      notifBlockedHint:
+        'Les notifications sont bloquées dans les réglages de votre navigateur. Autorisez-les dans les paramètres du site pour les réactiver.',
+      notifUnsupported:
+        'Les notifications push ne sont pas disponibles sur ce navigateur.',
+      notifNeedSignIn:
+        'Connectez-vous à votre compte pour recevoir des notifications d’invitation.',
     },
     trips: {
       eyebrow: 'Mes voyages',
@@ -703,6 +719,22 @@ export const UI_TEXT = {
       languageDetectedPrefix: 'Detected device language:',
       languageContentNote:
         'User-entered notes, steps and expenses stay in the language they were written.',
+      notifTitle: 'Notifications',
+      notifEnabled: 'Enabled',
+      notifDisabled: 'Off',
+      notifBlocked: 'Blocked',
+      notifDesc:
+        'Receive a notification on this device whenever someone invites you to a new trip.',
+      notifEnableBtn: 'Enable notifications',
+      notifDisableBtn: 'Turn off on this device',
+      notifIosHint:
+        'On iPhone / iPad, first add the app to your Home Screen (Safari → Share ⬆︎ → Add to Home Screen) to enable push notifications.',
+      notifBlockedHint:
+        'Notifications are blocked in your browser settings. Allow them in site settings to re-enable.',
+      notifUnsupported:
+        'Push notifications are not supported on this browser.',
+      notifNeedSignIn:
+        'Sign in to your account to receive trip invitation notifications.',
     },
     trips: {
       eyebrow: 'My trips',

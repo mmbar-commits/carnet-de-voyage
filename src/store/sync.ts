@@ -818,3 +818,102 @@ export async function generateAiJournalRemote(
     logisticsNote: typeof j.logisticsNote === 'string' ? j.logisticsNote : '',
   };
 }
+
+// ---------------------------------------------------------------------------
+// Web Push Subscriptions & Trip Invite Notifications
+// ---------------------------------------------------------------------------
+
+export async function savePushSubscriptionRemote(
+  authUser: AuthUser,
+  sub: { endpoint: string; p256dh: string; auth: string }
+): Promise<void> {
+  const client = await getSupabaseClient();
+  if (!client || !authUser.id || !authUser.email) return;
+
+  const { error } = await client.from('push_subscriptions').upsert(
+    {
+      user_id: authUser.id,
+      email: authUser.email.toLowerCase(),
+      endpoint: sub.endpoint,
+      p256dh: sub.p256dh,
+      auth: sub.auth,
+      user_agent:
+        typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 240) : null,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'endpoint' }
+  );
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function deletePushSubscriptionRemote(endpoint: string): Promise<void> {
+  const client = await getSupabaseClient();
+  if (!client || !endpoint) return;
+  await client.from('push_subscriptions').delete().eq('endpoint', endpoint);
+}
+
+export async function sendInviteNotificationRemote(payload: {
+  familyCode: string;
+  tripTitle: string;
+  invitedEmail: string;
+  role: MemberRole;
+  language: 'fr' | 'en';
+}): Promise<void> {
+  const client = await getSupabaseClient();
+  if (!client) return;
+  try {
+    await client.functions.invoke('notify-invite', { body: payload });
+  } catch {
+    // Non-blocking: invitation is already saved in trip_members
+  }
+}
+
+export function subscribeToMyInvites(
+  authUser: AuthUser,
+  onNewInvite: (familyCode: string) => void
+): () => void {
+  if (!isSupabaseConfigured() || !authUser.email) return () => {};
+
+  let active = true;
+  let channel: RealtimeChannel | null = null;
+  let activeClient: SupabaseClient | null = null;
+  const userEmail = authUser.email.toLowerCase();
+
+  void getSupabaseClient().then((client) => {
+    if (!active || !client) return;
+    activeClient = client;
+    channel = client
+      .channel(`my-invites-${authUser.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'trip_members',
+        },
+        (payload) => {
+          const row = payload.new as
+            | { family_code?: string; email?: string; user_id?: string | null }
+            | undefined;
+          if (!row?.family_code) return;
+          const matchesEmail =
+            typeof row.email === 'string' && row.email.toLowerCase() === userEmail;
+          const matchesUser = row.user_id === authUser.id;
+          if (matchesEmail || matchesUser) {
+            onNewInvite(row.family_code);
+          }
+        }
+      )
+      .subscribe();
+  });
+
+  return () => {
+    active = false;
+    if (activeClient && channel) {
+      void activeClient.removeChannel(channel);
+    }
+  };
+}

@@ -82,6 +82,8 @@ import {
   pullRemoteState,
   pushRemoteState,
   resolveTripAccess,
+  savePushSubscriptionRemote,
+  sendInviteNotificationRemote,
   sendPasswordResetEmail,
   signInWithGoogleOAuth,
   signInWithMagicLink,
@@ -90,10 +92,12 @@ import {
   signUpWithPassword,
   subscribeAuthState,
   subscribeToFamilySync,
+  subscribeToMyInvites,
   syncUserLanguageMetadata,
   updateTripMemberRole,
   updateUserPassword,
 } from './sync';
+import { getExistingPushSubscription } from './push';
 import {
   fetchOpenMeteoWeather,
   isWeatherCacheStale,
@@ -709,8 +713,51 @@ export function TripProvider({ children }: { children: ReactNode }) {
       setPreviewReadOnly(false);
       return;
     }
-    void loadAuthorizedCatalog(authUser);
-  }, [authRequired, authLoading, authUser?.id, loadAuthorizedCatalog]);
+    void loadAuthorizedCatalog(authUser).then(() => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const deepTrip = params.get('trip');
+        if (deepTrip) {
+          const cleanCode = normalizeFamilyCode(deepTrip);
+          params.delete('trip');
+          const nextSearch = params.toString();
+          const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+          window.history.replaceState({}, '', nextUrl);
+          if (cleanCode) {
+            setActiveTripId(cleanCode);
+            const cached = loadUserTripState(authUser.id, cleanCode);
+            setTripBundle({
+              code: cleanCode,
+              state: cached ?? createSkeletonTripState(cleanCode),
+            });
+          }
+        }
+      } catch {
+        // Ignore URL parsing errors
+      }
+    });
+
+    // Silently keep existing Web Push subscription linked to this signed-in user
+    void getExistingPushSubscription().then((sub) => {
+      if (sub) {
+        void savePushSubscriptionRemote(authUser, sub).catch(() => undefined);
+      }
+    });
+
+    // Listen in real time for brand-new trip invitations targeting this user
+    const unsubInvites = subscribeToMyInvites(authUser, () => {
+      void loadAuthorizedCatalog(authUser, { silent: true });
+      setHubNotice(
+        lang === 'fr'
+          ? 'Nouvelle invitation de voyage reçue !'
+          : 'New trip invitation received!'
+      );
+    });
+
+    return () => {
+      unsubInvites();
+    };
+  }, [authRequired, authLoading, authUser?.id, loadAuthorizedCatalog, lang]);
 
   const clearHubNotice = useCallback(() => {
     setHubNotice(null);
@@ -1437,7 +1484,16 @@ export function TripProvider({ children }: { children: ReactNode }) {
   const inviteMember = useCallback(
     async (email: string, role: MemberRole) => {
       try {
-        await inviteOrUpdateMember(bundleRef.current.code, email, role);
+        const code = bundleRef.current.code;
+        const tripTitle = bundleRef.current.state.meta.title || code;
+        await inviteOrUpdateMember(code, email, role);
+        void sendInviteNotificationRemote({
+          familyCode: code,
+          tripTitle,
+          invitedEmail: email.trim().toLowerCase(),
+          role,
+          language: lang,
+        });
         await refreshAccess();
         return { ok: true };
       } catch (err: unknown) {
@@ -1447,7 +1503,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
         };
       }
     },
-    [refreshAccess]
+    [lang, refreshAccess]
   );
 
   const changeMemberRole = useCallback(

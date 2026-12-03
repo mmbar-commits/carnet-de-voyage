@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Award,
+  Bell,
   Check,
   CheckSquare,
   ChevronDown,
@@ -42,7 +43,20 @@ import {
 } from '../data/infos';
 import { UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
-import { isSupabaseConfigured } from '../store/sync';
+import {
+  getExistingPushSubscription,
+  getNotificationPermission,
+  isIosBrowserNotStandalone,
+  isPushSupported,
+  isVapidConfigured,
+  subscribeToWebPush,
+  unsubscribeFromWebPush,
+} from '../store/push';
+import {
+  deletePushSubscriptionRemote,
+  isSupabaseConfigured,
+  savePushSubscriptionRemote,
+} from '../store/sync';
 import type {
   ChecklistItem,
   CurrencyCode,
@@ -69,6 +83,7 @@ type SectionKey =
   | 'share'
   | 'account'
   | 'language'
+  | 'notifications'
   | 'pwa';
 
 type DevicePlatform = 'iphone' | 'ipad' | 'android' | 'desktop';
@@ -161,6 +176,7 @@ export function InfosTab() {
     share: false,
     account: false,
     language: false,
+    notifications: false,
     pwa: false,
   });
 
@@ -190,6 +206,12 @@ export function InfosTab() {
   const [deleteTripError, setDeleteTripError] = useState<string | null>(null);
   const [confirmLeaveTrip, setConfirmLeaveTrip] = useState(false);
   const [leaveTripBusy, setLeaveTripBusy] = useState(false);
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushPermission, setPushPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >(() => getNotificationPermission());
+  const [pushError, setPushError] = useState<string | null>(null);
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [devicePlatform] = useState<DevicePlatform>(() => detectDevicePlatform());
@@ -199,6 +221,62 @@ export function InfosTab() {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const supabaseReady = isSupabaseConfigured();
+  const pushSupported = isPushSupported();
+  const iosNeedsInstallForPush = isIosBrowserNotStandalone();
+
+  useEffect(() => {
+    if (!pushSupported) return;
+    let active = true;
+    void getExistingPushSubscription().then((sub) => {
+      if (!active) return;
+      setPushEnabled(Boolean(sub));
+      setPushPermission(getNotificationPermission());
+    });
+    return () => {
+      active = false;
+    };
+  }, [pushSupported, authUser?.id]);
+
+  const handleTogglePush = async () => {
+    if (pushBusy) return;
+    setPushError(null);
+    setPushBusy(true);
+    try {
+      if (pushEnabled) {
+        const endpoint = await unsubscribeFromWebPush();
+        if (endpoint && supabaseReady) {
+          await deletePushSubscriptionRemote(endpoint);
+        }
+        setPushEnabled(false);
+      } else {
+        if (!authUser) {
+          setPushError(t.infos.notifNeedSignIn);
+          return;
+        }
+        const sub = await subscribeToWebPush();
+        if (supabaseReady) {
+          await savePushSubscriptionRemote(authUser, sub);
+        }
+        setPushEnabled(true);
+        setPushPermission(getNotificationPermission());
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : '';
+      setPushPermission(getNotificationPermission());
+      if (msg === 'PERMISSION_DENIED') {
+        setPushError(t.infos.notifBlockedHint);
+      } else {
+        setPushError(
+          msg ||
+            (lang === 'fr'
+              ? 'Impossible de modifier les notifications.'
+              : 'Unable to update notifications.')
+        );
+      }
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   useEffect(() => {
     setRateInput(String(sameCurrency ? 1 : state.rates.madPerGbp));
@@ -2103,7 +2181,103 @@ export function InfosTab() {
           )}
         </article>
 
-        {/* 3. Installer l'application (adaptatif iOS / Android / Desktop / Installée) */}
+        {/* 3. Notifications (Web Push invitations) */}
+        {supabaseReady && (
+          <article className="ivy-card overflow-hidden rounded-2xl">
+            <button
+              type="button"
+              id="infos-toggle-notifications"
+              onClick={() => toggleSection('notifications')}
+              className="flex w-full items-center justify-between gap-2 px-4 py-3.5 text-left"
+            >
+              <div className="flex items-center gap-2.5">
+                <Bell className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
+                <h3 className="font-editorial text-[21px] font-normal text-[#143B2B]">
+                  {t.infos.notifTitle}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <span
+                  id="infos-notif-badge"
+                  className={`rounded-full px-2 py-0.5 text-[10.5px] font-normal ${
+                    pushEnabled
+                      ? 'bg-[#143B2B] text-[#FAF8F4]'
+                      : pushPermission === 'denied'
+                        ? 'bg-[#FCF5F5] text-[#7C2D36]'
+                        : 'text-[#5F7067]'
+                  }`}
+                >
+                  {pushEnabled
+                    ? t.infos.notifEnabled
+                    : pushPermission === 'denied'
+                      ? t.infos.notifBlocked
+                      : t.infos.notifDisabled}
+                </span>
+                {openSections.notifications ? (
+                  <ChevronUp className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
+                )}
+              </div>
+            </button>
+
+            {openSections.notifications && (
+              <div className="space-y-3 border-t border-[#F2EDE4] px-4 py-3.5 text-[12.5px] font-light leading-relaxed text-[#5F7067]">
+                <p>{t.infos.notifDesc}</p>
+
+                {iosNeedsInstallForPush ? (
+                  <p className="rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2.5 text-[12px] text-[#83662F]">
+                    {t.infos.notifIosHint}
+                  </p>
+                ) : !pushSupported || !isVapidConfigured() ? (
+                  <p className="text-[12px] text-[#5F7067]">
+                    {t.infos.notifUnsupported}
+                  </p>
+                ) : !authUser ? (
+                  <p className="text-[12px] text-[#5F7067]">
+                    {t.infos.notifNeedSignIn}
+                  </p>
+                ) : pushPermission === 'denied' ? (
+                  <p className="rounded-xl bg-[#FCF5F5] px-3 py-2.5 text-[12px] text-[#7C2D36]">
+                    {t.infos.notifBlockedHint}
+                  </p>
+                ) : (
+                  <button
+                    type="button"
+                    id="infos-toggle-push-btn"
+                    disabled={pushBusy}
+                    onClick={() => void handleTogglePush()}
+                    className={`flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-[12.5px] font-normal transition disabled:opacity-50 ${
+                      pushEnabled
+                        ? 'border border-[#ECE7DE] bg-white text-[#143B2B] hover:border-[#B39258]'
+                        : 'bg-[#143B2B] text-[#FAF8F4]'
+                    }`}
+                  >
+                    <Bell className="h-3.5 w-3.5 stroke-[1.6] text-[#D7BD8A]" />
+                    <span>
+                      {pushBusy
+                        ? '...'
+                        : pushEnabled
+                          ? t.infos.notifDisableBtn
+                          : t.infos.notifEnableBtn}
+                    </span>
+                  </button>
+                )}
+
+                {pushError && (
+                  <p
+                    id="infos-push-error"
+                    className="rounded-xl bg-[#FCF5F5] px-3 py-2 text-[11.5px] text-[#7C2D36]"
+                  >
+                    {pushError}
+                  </p>
+                )}
+              </div>
+            )}
+          </article>
+        )}
+
+        {/* 4. Installer l'application (adaptatif iOS / Android / Desktop / Installée) */}
         <article className="ivy-card overflow-hidden rounded-2xl">
           <button
             type="button"

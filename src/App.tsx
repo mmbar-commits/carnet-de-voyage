@@ -198,14 +198,19 @@ function TripShell() {
   const { activeTab, canViewBudget } = useTrip();
 
   return (
-    <div className="min-h-dvh bg-[#FAF8F4] text-[#143B2B]">
+    <div className="fixed inset-0 flex flex-col overflow-hidden bg-[#FAF8F4] text-[#143B2B]">
       <Header />
-      <main className="mx-auto max-w-md px-5 pt-1 pb-28">
-        {activeTab === 'planning' && <PlanningTab />}
-        {activeTab === 'carnet' && <CarnetTab />}
-        {activeTab === 'activites' && <ActivitesTab />}
-        {activeTab === 'budget' && canViewBudget && <BudgetTab />}
-        {activeTab === 'infos' && <InfosTab />}
+      <main
+        id="app-scroll-container"
+        className="relative z-0 isolate min-h-0 flex-1 overflow-y-auto overscroll-y-contain"
+      >
+        <div className="mx-auto max-w-md px-5 pt-1 pb-10">
+          {activeTab === 'planning' && <PlanningTab />}
+          {activeTab === 'carnet' && <CarnetTab />}
+          {activeTab === 'activites' && <ActivitesTab />}
+          {activeTab === 'budget' && canViewBudget && <BudgetTab />}
+          {activeTab === 'infos' && <InfosTab />}
+        </div>
       </main>
       <BottomNav />
       <AccountModal />

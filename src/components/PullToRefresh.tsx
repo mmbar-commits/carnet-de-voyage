@@ -70,10 +70,17 @@ export function PullToRefresh({ enabled }: PullToRefreshProps) {
       return;
     }
 
+    const isAtTop = () => {
+      if (window.scrollY > 1) return false;
+      const scroller = document.getElementById('app-scroll-container');
+      if (scroller && scroller.scrollTop > 1) return false;
+      return true;
+    };
+
     const handleTouchStart = (e: TouchEvent) => {
       if (phaseRef.current === 'refreshing') return;
       if (e.touches.length !== 1) return;
-      if (window.scrollY > 1) return;
+      if (!isAtTop()) return;
       if (shouldIgnoreTarget(e.target)) return;
 
       const touch = e.touches[0];
@@ -91,7 +98,7 @@ export function PullToRefresh({ enabled }: PullToRefreshProps) {
         return;
       }
 
-      if (window.scrollY > 1) {
+      if (!isAtTop()) {
         trackingRef.current = false;
         setPhase('idle');
         setPullDistance(0);

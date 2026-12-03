@@ -97,6 +97,19 @@ export interface JournalDayContent {
   route: DayRoute;
 }
 
+export interface AiJournalEntry {
+  dayId: string;
+  subtitle: string;
+  marginQuote: string;
+  morning: string;
+  lunchTitle: string;
+  lunch: string;
+  afternoon: string;
+  logisticsNote: string;
+  generatedAt: string;
+  language: Language;
+}
+
 export interface JournalMemory {
   dayId: string;
   note: string;
@@ -236,6 +249,7 @@ export interface TripState {
   days: TripDay[];
   steps: TripStep[];
   memories: Record<string, JournalMemory>;
+  aiJournals?: Record<string, AiJournalEntry>;
   expenses: Expense[];
   checklist: ChecklistItem[];
   rates: ExchangeRates;

@@ -43,7 +43,7 @@ export function Header() {
       : state.meta.subtitle;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[#ECE7DE]/90 bg-[#FAF8F4]/95 backdrop-blur-md">
+    <header className="relative z-30 shrink-0 border-b border-[#ECE7DE]/90 bg-[#FAF8F4]/95 backdrop-blur-md">
       <div className="mx-auto flex max-w-md items-center justify-between gap-1.5 px-4 py-3">
         <button
           type="button"

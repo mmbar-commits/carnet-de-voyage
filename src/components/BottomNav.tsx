@@ -21,7 +21,7 @@ export function BottomNav() {
   return (
     <nav
       aria-label="Navigation"
-      className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-[#ECE7DE] bg-[#FAF8F4]/95 backdrop-blur-md"
+      className="safe-bottom relative z-40 shrink-0 border-t border-[#ECE7DE] bg-[#FAF8F4]/95 backdrop-blur-md"
     >
       <div
         className={`mx-auto grid max-w-md px-2 pt-2 pb-1 ${
@@ -37,6 +37,7 @@ export function BottomNav() {
               type="button"
               onClick={() => {
                 setActiveTab(id);
+                document.getElementById('app-scroll-container')?.scrollTo({ top: 0 });
                 window.scrollTo({ top: 0 });
               }}
               aria-current={isActive ? 'page' : undefined}

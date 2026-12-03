@@ -703,3 +703,118 @@ export function subscribeToFamilySync(
     }
   };
 }
+
+// ---------------------------------------------------------------------------
+// AI Journal Drafting (Gemini via Supabase Edge Function `ai-journal`)
+// ---------------------------------------------------------------------------
+
+export interface AiJournalStepPayload {
+  timeStart: string;
+  timeEnd?: string;
+  kind?: string;
+  transportMode?: string;
+  title: string;
+  location?: string;
+  transport?: string;
+  description?: string;
+  bookingStatus?: string;
+  cost?: number;
+}
+
+export interface AiJournalRequestPayload {
+  tripTitle: string;
+  destination: string;
+  dayNumber: number;
+  dateLong: string;
+  dayTitle: string;
+  weather?: {
+    tempMin: number;
+    tempMax: number;
+    kind: string;
+    precipProb?: number;
+  } | null;
+  steps: AiJournalStepPayload[];
+  people: string[];
+  language: 'fr' | 'en';
+  existingNote?: string;
+}
+
+export interface AiJournalGeneratedFields {
+  subtitle: string;
+  marginQuote: string;
+  morning: string;
+  lunchTitle: string;
+  lunch: string;
+  afternoon: string;
+  logisticsNote: string;
+}
+
+export async function generateAiJournalRemote(
+  payload: AiJournalRequestPayload
+): Promise<AiJournalGeneratedFields> {
+  const client = await getSupabaseClient();
+  const isFr = payload.language === 'fr';
+  if (!client) {
+    throw new Error(
+      isFr
+        ? 'Connexion Supabase requise pour la rédaction IA.'
+        : 'Supabase connection is required for AI drafting.'
+    );
+  }
+
+  const { data, error } = await client.functions.invoke<{
+    journal?: Partial<AiJournalGeneratedFields>;
+    error?: string;
+    message?: string;
+  }>('ai-journal', {
+    body: payload,
+  });
+
+  if (error) {
+    const rawMsg = error.message || '';
+    const lower = rawMsg.toLowerCase();
+    if (
+      lower.includes('failed to send a request') ||
+      lower.includes('not found') ||
+      lower.includes('404')
+    ) {
+      throw new Error(
+        isFr
+          ? 'Fonction IA « ai-journal » non déployée sur Supabase (ajoutez la clé GEMINI_API_KEY et déployez la fonction).'
+          : 'Supabase Edge Function "ai-journal" is not deployed yet (add GEMINI_API_KEY and deploy the function).'
+      );
+    }
+    throw new Error(rawMsg || (isFr ? 'Erreur lors de la rédaction IA.' : 'AI drafting failed.'));
+  }
+
+  if (data?.error === 'GEMINI_API_KEY_MISSING') {
+    throw new Error(
+      isFr
+        ? 'Clé GEMINI_API_KEY manquante dans les secrets Supabase Edge Functions.'
+        : 'GEMINI_API_KEY secret is missing in Supabase Edge Functions.'
+    );
+  }
+
+  const j = data?.journal;
+  if (!j || (!j.morning && !j.afternoon)) {
+    throw new Error(
+      data?.message ||
+        (isFr ? 'Réponse IA incomplète. Réessayez.' : 'Incomplete AI response. Please try again.')
+    );
+  }
+
+  return {
+    subtitle: typeof j.subtitle === 'string' ? j.subtitle : payload.dayTitle,
+    marginQuote: typeof j.marginQuote === 'string' ? j.marginQuote : '',
+    morning: typeof j.morning === 'string' ? j.morning : '',
+    lunchTitle:
+      typeof j.lunchTitle === 'string'
+        ? j.lunchTitle
+        : isFr
+          ? 'Pause déjeuner'
+          : 'Midday pause',
+    lunch: typeof j.lunch === 'string' ? j.lunch : '',
+    afternoon: typeof j.afternoon === 'string' ? j.afternoon : '',
+    logisticsNote: typeof j.logisticsNote === 'string' ? j.logisticsNote : '',
+  };
+}

@@ -302,6 +302,10 @@ export function migrateTripState(
     (parsed as Partial<TripState>).practicalNotes
   );
 
+  const rawAiJournals = (parsed as Partial<TripState>).aiJournals;
+  const aiJournals =
+    rawAiJournals && typeof rawAiJournals === 'object' ? rawAiJournals : undefined;
+
   return {
     ...(isLondon ? createDefaultState() : {}),
     ...parsed,
@@ -314,6 +318,7 @@ export function migrateTripState(
     days,
     steps,
     memories: parsed.memories ?? {},
+    ...(aiJournals ? { aiJournals } : {}),
     expenses,
     checklist: parsed.checklist ?? [],
     people,

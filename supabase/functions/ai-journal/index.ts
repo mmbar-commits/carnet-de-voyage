@@ -1,0 +1,296 @@
+// Supabase Edge Function: ai-journal
+// Generates a warm, editorial Carnet de Voyage journal entry from a day's Planning steps
+// using Google Gemini (API key stored securely in Supabase Edge Function Secrets).
+
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4';
+
+const CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+
+interface StepInput {
+  timeStart: string;
+  timeEnd?: string;
+  kind?: string;
+  transportMode?: string;
+  title: string;
+  location?: string;
+  transport?: string;
+  description?: string;
+  bookingStatus?: string;
+  cost?: number;
+}
+
+interface WeatherInput {
+  tempMin: number;
+  tempMax: number;
+  kind: string;
+  precipProb?: number;
+}
+
+interface JournalRequestBody {
+  tripTitle?: string;
+  destination?: string;
+  dayNumber?: number;
+  dateLong?: string;
+  dayTitle?: string;
+  weather?: WeatherInput | null;
+  steps?: StepInput[];
+  people?: string[];
+  language?: 'fr' | 'en';
+  existingNote?: string;
+}
+
+interface GeneratedJournal {
+  subtitle: string;
+  marginQuote: string;
+  morning: string;
+  lunchTitle: string;
+  lunch: string;
+  afternoon: string;
+  logisticsNote: string;
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      ...CORS_HEADERS,
+      'Content-Type': 'application/json; charset=utf-8',
+    },
+  });
+}
+
+function buildPrompt(input: JournalRequestBody): string {
+  const lang = input.language === 'en' ? 'en' : 'fr';
+  const steps = Array.isArray(input.steps) ? input.steps : [];
+
+  const stepsText = steps
+    .map((s, idx) => {
+      const timeRange = s.timeEnd ? `${s.timeStart}–${s.timeEnd}` : s.timeStart;
+      const kindTag =
+        s.kind === 'repas'
+          ? 'REPAS'
+          : s.kind === 'transport'
+            ? `TRANSPORT(${s.transportMode || 'autre'})`
+            : 'ACTIVITÉ';
+      const parts = [
+        `${idx + 1}. [${timeRange}] [${kindTag}] ${s.title}`,
+        s.location ? `Lieu/Trajet: ${s.location}` : '',
+        s.transport ? `Détails transport/accès: ${s.transport}` : '',
+        s.description ? `Notes: ${s.description}` : '',
+      ].filter(Boolean);
+      return parts.join(' | ');
+    })
+    .join('\n');
+
+  const weatherText = input.weather
+    ? `${input.weather.tempMin}°C / ${input.weather.tempMax}°C (${input.weather.kind}${
+        typeof input.weather.precipProb === 'number'
+          ? `, pluie ${input.weather.precipProb}%`
+          : ''
+      })`
+    : 'Non renseignée';
+
+  const peopleText =
+    Array.isArray(input.people) && input.people.length > 0
+      ? input.people.join(', ')
+      : 'En famille';
+
+  if (lang === 'en') {
+    return `You are the refined editorial writer of "Carnet de Voyage", a private family travel journal with a warm, timeless literary tone (inspired by The Ivy Collection — understated, vivid, personal, never cheesy or overly promotional).
+
+Write the journal page for Day ${input.dayNumber ?? 1} (${input.dateLong || ''}) of the trip "${input.tripTitle || ''}" in ${input.destination || 'the destination'}.
+Day theme: ${input.dayTitle || 'Travel day'}
+Travellers: ${peopleText}
+Weather: ${weatherText}
+${input.existingNote ? `Personal note from travellers: ${input.existingNote}` : ''}
+
+Planned steps for this day:
+${stepsText}
+
+Instructions:
+- Write 100% in natural, elegant English.
+- Only reference places, meals, and transports present in the planned steps (do not invent restaurants, monuments, or facts not mentioned).
+- If there is no explicit lunch step, gently summarize the midday pause or dining moment based on the schedule without inventing a fake venue name.
+- Keep paragraphs concise and pleasant to read on mobile (2 to 4 sentences per section).
+- Return ONLY a valid JSON object matching this exact schema:
+{
+  "subtitle": "Short evocative poetic subtitle for the day (4 to 8 words)",
+  "marginQuote": "One short, memorable handwritten-style quote for the page margin (max 12 words, no quotation marks)",
+  "morning": "Narrative paragraph covering the morning steps and atmosphere",
+  "lunchTitle": "Short title for the midday / dining pause (2 to 5 words)",
+  "lunch": "Narrative paragraph covering lunch or midday break",
+  "afternoon": "Narrative paragraph covering afternoon and evening steps",
+  "logisticsNote": "Crisp practical pocket note summarizing key times, bookings, transports, or weather tip (2 to 3 sentences)"
+}`;
+  }
+
+  return `Tu es la plume éditoriale de « Carnet de Voyage », un carnet de voyage privé en famille au style chaleureux, élégant et intemporel (esprit The Ivy Collection — raffiné, vivant, sensible, sans clichés publicitaires).
+
+Rédige la page de journal du Jour ${input.dayNumber ?? 1} (${input.dateLong || ''}) du séjour « ${input.tripTitle || ''} » à ${input.destination || 'destination'}.
+Thème du jour : ${input.dayTitle || 'Journée de voyage'}
+Voyageurs : ${peopleText}
+Météo prévue : ${weatherText}
+${input.existingNote ? `Note personnelle des voyageurs : ${input.existingNote}` : ''}
+
+Étapes prévues dans le planning :
+${stepsText}
+
+Consignes strictes :
+- Rédige 100 % en français fluide, naturel et élégant.
+- Appuie-toi uniquement sur les lieux, repas et transports présents dans les étapes fournies (n'invente aucun restaurant, musée ou horaire fictif).
+- S'il n'y a pas d'étape repas explicite le midi, évoque sobrement la pause déjeuner du quartier sans inventer de nom d'établissement.
+- Garde des paragraphes agréables à lire sur mobile (2 à 4 phrases par section).
+- Retourne UNIQUEMENT un objet JSON valide respectant exactement ce schéma :
+{
+  "subtitle": "Court sous-titre évocateur de la journée (4 à 8 mots)",
+  "marginQuote": "Une courte phrase manuscrite poétique pour la marge (max 12 mots, sans guillemets)",
+  "morning": "Paragraphe racontant la matinée, les trajets et l'ambiance",
+  "lunchTitle": "Titre court pour la pause déjeuner ou gourmande (2 à 5 mots)",
+  "lunch": "Paragraphe racontant le déjeuner ou la pause de mi-journée",
+  "afternoon": "Paragraphe racontant l'après-midi et la soirée",
+  "logisticsNote": "Mémo logistique concis résumant les horaires clés, réservations, transports ou conseil météo (2 à 3 phrases)"
+}`;
+}
+
+function sanitizeString(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value.trim() : fallback;
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { status: 204, headers: CORS_HEADERS });
+  }
+
+  if (req.method !== 'POST') {
+    return jsonResponse({ error: 'Method not allowed' }, 405);
+  }
+
+  const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
+  const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
+  const authHeader = req.headers.get('Authorization') ?? '';
+
+  if (!supabaseUrl || !supabaseAnonKey || !authHeader) {
+    return jsonResponse({ error: 'Authentication required' }, 401);
+  }
+
+  // Verify the caller is a real authenticated Supabase user
+  const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+    global: { headers: { Authorization: authHeader } },
+  });
+  const { data: userData, error: userErr } = await supabase.auth.getUser();
+  if (userErr || !userData?.user) {
+    return jsonResponse({ error: 'Invalid or expired session' }, 401);
+  }
+
+  const apiKey = (Deno.env.get('GEMINI_API_KEY') ?? '').trim();
+  if (!apiKey) {
+    return jsonResponse(
+      {
+        error: 'GEMINI_API_KEY_MISSING',
+        message: 'GEMINI_API_KEY secret is not configured in Supabase Edge Functions.',
+      },
+      503
+    );
+  }
+
+  let body: JournalRequestBody;
+  try {
+    body = (await req.json()) as JournalRequestBody;
+  } catch {
+    return jsonResponse({ error: 'Invalid JSON payload' }, 400);
+  }
+
+  if (!Array.isArray(body.steps) || body.steps.length === 0) {
+    return jsonResponse({ error: 'At least one step is required to draft the journal.' }, 400);
+  }
+
+  const model = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-2.5-flash').trim();
+  const prompt = buildPrompt(body);
+
+  try {
+    const geminiRes = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        model
+      )}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0.7,
+            maxOutputTokens: 1400,
+          },
+        }),
+      }
+    );
+
+    if (!geminiRes.ok) {
+      const errText = await geminiRes.text();
+      return jsonResponse(
+        {
+          error: 'GEMINI_UPSTREAM_ERROR',
+          status: geminiRes.status,
+          message: errText.slice(0, 300),
+        },
+        502
+      );
+    }
+
+    const geminiJson = (await geminiRes.json()) as {
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string }> };
+      }>;
+    };
+
+    const rawText =
+      geminiJson.candidates?.[0]?.content?.parts
+        ?.map((p) => p.text || '')
+        .join('')
+        .trim() || '';
+
+    if (!rawText) {
+      return jsonResponse({ error: 'Empty response from Gemini' }, 502);
+    }
+
+    const cleaned = rawText
+      .replace(/^```json\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+
+    const parsed = JSON.parse(cleaned) as Partial<GeneratedJournal>;
+
+    const journal: GeneratedJournal = {
+      subtitle: sanitizeString(parsed.subtitle, body.dayTitle || ''),
+      marginQuote: sanitizeString(parsed.marginQuote, '').replace(/^[«"“]+|[»"”]+$/g, ''),
+      morning: sanitizeString(parsed.morning, ''),
+      lunchTitle: sanitizeString(
+        parsed.lunchTitle,
+        body.language === 'en' ? 'Midday pause' : 'Pause déjeuner'
+      ),
+      lunch: sanitizeString(parsed.lunch, ''),
+      afternoon: sanitizeString(parsed.afternoon, ''),
+      logisticsNote: sanitizeString(parsed.logisticsNote, ''),
+    };
+
+    if (!journal.morning && !journal.afternoon) {
+      return jsonResponse({ error: 'Incomplete journal output from Gemini' }, 502);
+    }
+
+    return jsonResponse({ journal, model }, 200);
+  } catch (err: unknown) {
+    return jsonResponse(
+      {
+        error: 'AI_JOURNAL_FAILED',
+        message: err instanceof Error ? err.message : 'Unexpected error',
+      },
+      500
+    );
+  }
+});

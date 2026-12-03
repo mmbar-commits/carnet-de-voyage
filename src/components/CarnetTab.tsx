@@ -8,6 +8,9 @@ import {
   Feather,
   Map as MapIcon,
   MapPin,
+  RefreshCw,
+  Sparkles,
+  Trash2,
 } from 'lucide-react';
 import { JOURNAL_CONTENT } from '../data/journal';
 import { getDayLabel, UI_TEXT } from '../i18n/translations';
@@ -46,17 +49,25 @@ export function CarnetTab() {
     selectedDayId,
     state,
     updateMemory,
+    generateDayJournal,
+    clearDayAiJournal,
     setActiveTab,
     canEdit,
     weatherByDay,
   } = useTrip();
   const [justSaved, setJustSaved] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   const t = UI_TEXT[lang];
   const day = days.find((d) => d.id === selectedDayId) ?? days[0];
   const dayLbl = getDayLabel(day, lang);
   const dayWeather = weatherByDay[day.id];
-  const entry = state.meta.isLondonDefault ? JOURNAL_CONTENT[day.id] : undefined;
+  const aiEntry = state.aiJournals?.[day.id];
+  const defaultEntry = state.meta.isLondonDefault
+    ? JOURNAL_CONTENT[day.id]
+    : undefined;
+  const entry = aiEntry ?? defaultEntry;
   const memory = state.memories[day.id];
   const memoryText = memory?.note ?? '';
 
@@ -102,6 +113,20 @@ export function CarnetTab() {
     handleNoteChange(`${prefix}${prompt}`);
   };
 
+  const handleGenerateAi = async () => {
+    if (!canEdit || aiBusy) return;
+    setAiError(null);
+    setAiBusy(true);
+    try {
+      const res = await generateDayJournal(day.id);
+      if (!res.ok) {
+        setAiError(res.error || 'Error');
+      }
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
   const formattedUpdatedAt = memory?.updatedAt
     ? new Date(memory.updatedAt).toLocaleTimeString(lang === 'fr' ? 'fr-FR' : 'en-GB', {
         hour: '2-digit',
@@ -109,9 +134,16 @@ export function CarnetTab() {
       })
     : null;
 
-  const activeRoute = entry?.route ?? fallbackRoute;
-  const externalMapUrl = entry
-    ? buildExternalRouteUrl(entry.route)
+  const formattedAiAt = aiEntry?.generatedAt
+    ? new Date(aiEntry.generatedAt).toLocaleTimeString(
+        lang === 'fr' ? 'fr-FR' : 'en-GB',
+        { hour: '2-digit', minute: '2-digit' }
+      )
+    : null;
+
+  const activeRoute = defaultEntry?.route ?? fallbackRoute;
+  const externalMapUrl = defaultEntry
+    ? buildExternalRouteUrl(defaultEntry.route)
     : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
         state.meta.destination
       )}`;
@@ -154,11 +186,94 @@ export function CarnetTab() {
           <WeatherStrip weather={dayWeather} lang={lang} surface="ivory" className="mt-3.5" />
         )}
 
+        {/* AI Journal Drafting Bar (Admin & Editor) */}
+        {canEdit && (
+          <div className="mt-4 space-y-2">
+            {aiEntry ? (
+              <div
+                id="ai-journal-status-bar"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2"
+              >
+                <span className="inline-flex items-center gap-1.5 text-[11.5px] font-normal text-[#83662F]">
+                  <Sparkles className="h-3.5 w-3.5 stroke-[1.6] text-[#B39258]" />
+                  <span>
+                    {t.journal.aiDraftedAt}
+                    {formattedAiAt ? ` · ${formattedAiAt}` : ''}
+                  </span>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    id="ai-journal-generate-btn"
+                    disabled={aiBusy || daySteps.length === 0}
+                    onClick={() => void handleGenerateAi()}
+                    className="inline-flex items-center gap-1 rounded-xl border border-[#ECE7DE] bg-white px-2.5 py-1 text-[11.5px] font-normal text-[#143B2B] transition hover:border-[#B39258] disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`h-3 w-3 stroke-[1.6] text-[#B39258] ${
+                        aiBusy ? 'animate-spin' : ''
+                      }`}
+                    />
+                    <span>{aiBusy ? t.journal.aiDrafting : t.journal.aiRegenerateBtn}</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="ai-journal-clear-btn"
+                    disabled={aiBusy}
+                    onClick={() => {
+                      setAiError(null);
+                      clearDayAiJournal(day.id);
+                    }}
+                    aria-label={t.journal.aiClearBtn}
+                    title={t.journal.aiClearBtn}
+                    className="flex h-7 w-7 items-center justify-center rounded-xl border border-[#ECE7DE] bg-white text-[#5F7067] transition hover:border-[#7C2D36]/40 hover:text-[#7C2D36] disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5 stroke-[1.5]" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  id="ai-journal-generate-btn"
+                  disabled={aiBusy || daySteps.length === 0}
+                  onClick={() => void handleGenerateAi()}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-[#DFD3BC] bg-[#FAF8F4] px-4 py-2.5 text-[12.5px] font-normal text-[#143B2B] transition hover:border-[#B39258] hover:bg-[#F8F3E9] disabled:cursor-not-allowed disabled:opacity-55"
+                >
+                  {aiBusy ? (
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin stroke-[1.7] text-[#B39258]" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5 stroke-[1.6] text-[#B39258]" />
+                  )}
+                  <span>{aiBusy ? t.journal.aiDrafting : t.journal.aiDraftBtn}</span>
+                </button>
+                {daySteps.length === 0 && (
+                  <p className="text-center text-[11px] font-light text-[#5F7067]">
+                    {t.journal.aiNeedSteps}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {aiError && (
+              <p
+                id="ai-journal-error"
+                className="rounded-xl bg-[#FCF5F5] px-3 py-2 text-[11.5px] font-light leading-relaxed text-[#7C2D36]"
+              >
+                {aiError}
+              </p>
+            )}
+          </div>
+        )}
+
         {entry ? (
           <>
-            <p className="font-margin mt-4 border-l border-[#B39258] pl-3.5 text-[22px] font-normal leading-snug text-[#8F7038]">
-              « {entry.marginQuote} »
-            </p>
+            {entry.marginQuote && (
+              <p className="font-margin mt-4 border-l border-[#B39258] pl-3.5 text-[22px] font-normal leading-snug text-[#8F7038]">
+                « {entry.marginQuote} »
+              </p>
+            )}
 
             {day.criticalBanner && (
               <div className="mt-5 flex items-start gap-2 rounded-2xl bg-[#FCF5F5] px-3.5 py-3 text-[12.5px] font-light leading-relaxed text-[#7C2D36]">
@@ -201,14 +316,16 @@ export function CarnetTab() {
                 </p>
               </div>
 
-              <div className="pt-5">
-                <h3 className="font-editorial text-[20px] font-medium text-[#143B2B]">
-                  {t.journal.logistics}
-                </h3>
-                <p className="mt-2 text-[13px] font-light leading-[1.7] text-[#5F7067]">
-                  {entry.logisticsNote}
-                </p>
-              </div>
+              {entry.logisticsNote && (
+                <div className="pt-5">
+                  <h3 className="font-editorial text-[20px] font-medium text-[#143B2B]">
+                    {t.journal.logistics}
+                  </h3>
+                  <p className="mt-2 text-[13px] font-light leading-[1.7] text-[#5F7067]">
+                    {entry.logisticsNote}
+                  </p>
+                </div>
+              )}
             </div>
           </>
         ) : (
@@ -321,12 +438,12 @@ export function CarnetTab() {
                 <div className="flex items-center gap-2">
                   <MapIcon className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
                   <h3 className="font-editorial text-[22px] font-medium text-[#143B2B]">
-                    {entry ? t.journal.routeTitle : t.journal.destinationMapTitle}
+                    {defaultEntry ? t.journal.routeTitle : t.journal.destinationMapTitle}
                   </h3>
                 </div>
                 <p className="mt-0.5 text-[11px] font-light text-[#5F7067]">
-                  {entry
-                    ? entry.route.mode === 'w'
+                  {defaultEntry
+                    ? defaultEntry.route.mode === 'w'
                       ? t.journal.walkHint
                       : t.journal.transitHint
                     : `${state.meta.destination} · ${t.journal.destinationMapHint}`}
@@ -345,15 +462,15 @@ export function CarnetTab() {
               </a>
             </div>
 
-            {entry && (
+            {defaultEntry && (
               <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11.5px] font-light text-[#5F7067]">
-                {entry.route.stops.map((stop, idx) => (
+                {defaultEntry.route.stops.map((stop, idx) => (
                   <span key={stop.label} className="inline-flex items-center gap-1">
                     <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#143B2B] text-[9.5px] font-medium text-[#FAF8F4] ring-1 ring-[#B39258]">
                       {idx + 1}
                     </span>
                     <span className="text-[#143B2B]">{stop.label}</span>
-                    {idx < entry.route.stops.length - 1 && (
+                    {idx < defaultEntry.route.stops.length - 1 && (
                       <span className="text-[#C8BCA6]">→</span>
                     )}
                   </span>

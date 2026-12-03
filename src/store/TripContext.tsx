@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { TRIP_DAYS } from '../data/days';
+import { getDayLabel } from '../i18n/translations';
 import {
   buildMonogram,
   buildTripSummary,
@@ -72,6 +73,7 @@ import {
   deleteTripMember,
   deleteTripRemote,
   fetchMyTripsCatalog,
+  generateAiJournalRemote,
   getCurrentAuthUser,
   inviteOrUpdateMember,
   isSupabaseConfigured,
@@ -238,6 +240,8 @@ interface TripContextValue {
 
   // Carnet
   updateMemory: (dayId: string, note: string) => void;
+  generateDayJournal: (dayId: string) => Promise<{ ok: boolean; error?: string }>;
+  clearDayAiJournal: (dayId: string) => void;
 
   // Budget, Voyageurs & Moyens de paiement
   toggleExpensePaid: (expenseId: string) => void;
@@ -1046,6 +1050,9 @@ export function TripProvider({ children }: { children: ReactNode }) {
     (dayId: string, tab?: TabId) => {
       setSelectedDayId(dayId);
       if (tab) setActiveTab(tab);
+      document
+        .getElementById('app-scroll-container')
+        ?.scrollTo({ top: 0, behavior: 'smooth' });
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
     [setSelectedDayId]
@@ -1724,6 +1731,117 @@ export function TripProvider({ children }: { children: ReactNode }) {
     [mutate]
   );
 
+  const generateDayJournal = useCallback(
+    async (dayId: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!canEditRef.current) {
+        return {
+          ok: false,
+          error:
+            lang === 'fr'
+              ? 'Mode lecture seule actif.'
+              : 'Read-only mode is active.',
+        };
+      }
+
+      const currentState = bundleRef.current.state;
+      const targetDay = days.find((d) => d.id === dayId);
+      if (!targetDay) {
+        return { ok: false, error: 'Day not found.' };
+      }
+
+      const daySteps = currentState.steps
+        .filter((s) => s.dayId === dayId)
+        .sort((a, b) => a.order - b.order);
+
+      if (daySteps.length === 0) {
+        return {
+          ok: false,
+          error:
+            lang === 'fr'
+              ? 'Ajoutez au moins une étape dans le Planning avant de rédiger le journal.'
+              : 'Add at least one step in the Plan before drafting the journal.',
+        };
+      }
+
+      const dayLbl = getDayLabel(targetDay, lang);
+      const dayWeather = weatherByDay[dayId];
+
+      try {
+        const generated = await generateAiJournalRemote({
+          tripTitle: currentState.meta.title,
+          destination: currentState.meta.destination,
+          dayNumber: targetDay.dayNumber,
+          dateLong: dayLbl.dateLong,
+          dayTitle: targetDay.title,
+          weather: dayWeather
+            ? {
+                tempMin: dayWeather.minC,
+                tempMax: dayWeather.maxC,
+                kind: dayWeather.kind,
+                precipProb: dayWeather.rainPct,
+              }
+            : null,
+          steps: daySteps.map((s) => ({
+            timeStart: s.timeStart,
+            timeEnd: s.timeEnd,
+            kind: s.kind,
+            transportMode: s.transportMode,
+            title: s.title,
+            location: s.location,
+            transport: s.transport,
+            description: s.description,
+            bookingStatus: s.bookingStatus,
+            cost: s.costGbp,
+          })),
+          people: currentState.people,
+          language: lang,
+          existingNote: currentState.memories[dayId]?.note?.trim() || undefined,
+        });
+
+        mutate((prev) => ({
+          ...prev,
+          aiJournals: {
+            ...(prev.aiJournals ?? {}),
+            [dayId]: {
+              dayId,
+              ...generated,
+              generatedAt: new Date().toISOString(),
+              language: lang,
+            },
+          },
+        }));
+
+        return { ok: true };
+      } catch (err: unknown) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : lang === 'fr'
+                ? 'Impossible de rédiger le journal.'
+                : 'Unable to draft journal.',
+        };
+      }
+    },
+    [days, lang, mutate, weatherByDay]
+  );
+
+  const clearDayAiJournal = useCallback(
+    (dayId: string) => {
+      mutate((prev) => {
+        if (!prev.aiJournals || !prev.aiJournals[dayId]) return prev;
+        const nextAi = { ...prev.aiJournals };
+        delete nextAi[dayId];
+        return {
+          ...prev,
+          aiJournals: nextAi,
+        };
+      });
+    },
+    [mutate]
+  );
+
   const toggleExpensePaid = useCallback(
     (expenseId: string) => {
       mutate((prev) => ({
@@ -2272,6 +2390,8 @@ export function TripProvider({ children }: { children: ReactNode }) {
       moveStepToDay,
       assignBonusActivity,
       updateMemory,
+      generateDayJournal,
+      clearDayAiJournal,
       toggleExpensePaid,
       addExpense,
       updateExpense,
@@ -2359,6 +2479,8 @@ export function TripProvider({ children }: { children: ReactNode }) {
       moveStepToDay,
       assignBonusActivity,
       updateMemory,
+      generateDayJournal,
+      clearDayAiJournal,
       toggleExpensePaid,
       addExpense,
       updateExpense,

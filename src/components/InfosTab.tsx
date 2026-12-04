@@ -140,6 +140,7 @@ export function InfosTab() {
     updateTripMeta,
     updateCurrencies,
     addPerson,
+    updatePersonAge,
     removePerson,
     addPaymentMethod,
     removePaymentMethod,
@@ -185,6 +186,9 @@ export function InfosTab() {
   const [copiedAuthSql, setCopiedAuthSql] = useState(false);
   const [newCheckLabel, setNewCheckLabel] = useState('');
   const [newPersonName, setNewPersonName] = useState('');
+  const [newPersonAge, setNewPersonAge] = useState('');
+  const [editingAgePerson, setEditingAgePerson] = useState<string | null>(null);
+  const [editingAgeValue, setEditingAgeValue] = useState('');
   const [newPaymentName, setNewPaymentName] = useState('');
   const [showAddNoteForm, setShowAddNoteForm] = useState(false);
   const [newNoteTitle, setNewNoteTitle] = useState('');
@@ -379,8 +383,31 @@ export function InfosTab() {
   const handlePersonSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!canEdit || !newPersonName.trim()) return;
-    addPerson(newPersonName);
+    const parsedAge =
+      newPersonAge.trim() !== '' ? Number(newPersonAge.trim()) : undefined;
+    addPerson(
+      newPersonName,
+      typeof parsedAge === 'number' && !Number.isNaN(parsedAge) ? parsedAge : undefined
+    );
     setNewPersonName('');
+    setNewPersonAge('');
+  };
+
+  const commitPersonAge = (person: string) => {
+    if (!canEdit) {
+      setEditingAgePerson(null);
+      return;
+    }
+    const raw = editingAgeValue.trim();
+    if (raw === '') {
+      updatePersonAge(person, undefined);
+    } else {
+      const parsed = Number(raw);
+      if (!Number.isNaN(parsed) && parsed >= 0 && parsed <= 120) {
+        updatePersonAge(person, parsed);
+      }
+    }
+    setEditingAgePerson(null);
   };
 
   const handlePaymentSubmit = (e: FormEvent) => {
@@ -1278,7 +1305,7 @@ export function InfosTab() {
           )}
         </article>
 
-        {/* 2. Voyageurs (Budget) */}
+        {/* 2. Voyageurs */}
         <article className="ivy-card overflow-hidden rounded-2xl">
           <button
             type="button"
@@ -1311,26 +1338,81 @@ export function InfosTab() {
               </p>
 
               <div className="flex flex-wrap gap-2">
-                {state.people.map((person) => (
-                  <span
-                    key={person}
-                    className={`inline-flex items-center gap-1.5 rounded-full border border-[#ECE7DE] bg-[#FAF8F4] py-1 pl-3 text-[12.5px] font-normal text-[#143B2B] ${
-                      canEdit ? 'pr-2' : 'pr-3'
-                    }`}
-                  >
-                    <span>{person}</span>
-                    {canEdit && (
-                      <button
-                        type="button"
-                        onClick={() => removePerson(person)}
-                        aria-label={`Remove ${person}`}
-                        className="rounded-full p-0.5 text-[#5F7067]/70 hover:text-[#7C2D36]"
-                      >
-                        <Trash2 className="h-3 w-3 stroke-[1.5]" />
-                      </button>
-                    )}
-                  </span>
-                ))}
+                {state.people.map((person) => {
+                  const age = state.travelerAges?.[person];
+                  const isEditingThisAge = editingAgePerson === person;
+                  return (
+                    <span
+                      key={person}
+                      className={`inline-flex items-center gap-1.5 rounded-full border border-[#ECE7DE] bg-[#FAF8F4] py-1 pl-3 text-[12.5px] font-normal text-[#143B2B] ${
+                        canEdit ? 'pr-2' : 'pr-3'
+                      }`}
+                    >
+                      <span>{person}</span>
+                      {isEditingThisAge ? (
+                        <input
+                          type="number"
+                          min={0}
+                          max={120}
+                          autoFocus
+                          value={editingAgeValue}
+                          onChange={(e) => setEditingAgeValue(e.target.value)}
+                          onBlur={() => commitPersonAge(person)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              commitPersonAge(person);
+                            } else if (e.key === 'Escape') {
+                              setEditingAgePerson(null);
+                            }
+                          }}
+                          placeholder={t.infos.peopleAgePlaceholder}
+                          className="w-12 rounded-full border border-[#B39258] bg-white px-2 py-0.5 text-center text-[11px] font-normal tabular-nums text-[#143B2B] focus:outline-none"
+                        />
+                      ) : typeof age === 'number' ? (
+                        canEdit ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingAgePerson(person);
+                              setEditingAgeValue(String(age));
+                            }}
+                            className="rounded-full bg-[#EFE9DD] px-2 py-0.5 text-[11px] font-normal tabular-nums text-[#7A5E2B] hover:bg-[#E7DEC9]"
+                          >
+                            {age} {t.infos.peopleYearsUnit}
+                          </button>
+                        ) : (
+                          <span className="rounded-full bg-[#EFE9DD] px-2 py-0.5 text-[11px] font-normal tabular-nums text-[#7A5E2B]">
+                            {age} {t.infos.peopleYearsUnit}
+                          </span>
+                        )
+                      ) : (
+                        canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingAgePerson(person);
+                              setEditingAgeValue('');
+                            }}
+                            className="rounded-full border border-dashed border-[#D6CEBF] px-2 py-0.5 text-[10.5px] font-light text-[#5F7067] hover:border-[#B39258] hover:text-[#143B2B]"
+                          >
+                            {t.infos.peopleSetAge}
+                          </button>
+                        )
+                      )}
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => removePerson(person)}
+                          aria-label={`Remove ${person}`}
+                          className="rounded-full p-0.5 text-[#5F7067]/70 hover:text-[#7C2D36]"
+                        >
+                          <Trash2 className="h-3 w-3 stroke-[1.5]" />
+                        </button>
+                      )}
+                    </span>
+                  );
+                })}
               </div>
 
               {canEdit && (
@@ -1342,6 +1424,16 @@ export function InfosTab() {
                     onChange={(e) => setNewPersonName(e.target.value)}
                     placeholder={t.infos.peoplePlaceholder}
                     className="min-w-0 flex-1 rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2 text-[12.5px] font-light text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
+                  />
+                  <input
+                    id="new-person-age-input"
+                    type="number"
+                    min={0}
+                    max={120}
+                    value={newPersonAge}
+                    onChange={(e) => setNewPersonAge(e.target.value)}
+                    placeholder={t.infos.peopleAgePlaceholder}
+                    className="w-18 shrink-0 rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-2.5 py-2 text-center text-[12.5px] font-light tabular-nums text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
                   />
                   <button
                     id="add-person-submit"

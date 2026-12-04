@@ -248,10 +248,13 @@ export const UI_TEXT = {
       thDocsTitle: 'Justificatifs requis le 27 déc.',
       checklistTitle: 'Check-list pré-départ',
       checklistPlaceholder: 'Ajouter un pense-bête...',
-      peopleTitle: 'Voyageurs (Budget)',
+      peopleTitle: 'Voyageurs',
       peopleDesc:
-        'Gérez la liste des voyageurs disponibles pour ventiler les dépenses du Budget.',
-      peoplePlaceholder: 'Prénom du voyageur (ex. Grand-mère)...',
+        'Ajoutez ou retirez les voyageurs et précisez leur âge pour automatiser la compatibilité des activités, personnaliser le journal IA et ventiler le budget.',
+      peoplePlaceholder: 'Prénom du voyageur...',
+      peopleAgePlaceholder: 'Âge',
+      peopleYearsUnit: 'ans',
+      peopleSetAge: '+ âge',
       paymentsTitle: 'Moyens de paiement',
       paymentsDesc:
         'Personnalisez les cartes et moyens de paiement disponibles dans le Budget.',
@@ -652,10 +655,13 @@ export const UI_TEXT = {
       thDocsTitle: 'Required documents on 27 Dec',
       checklistTitle: 'Pre-trip checklist',
       checklistPlaceholder: 'Add a checklist item...',
-      peopleTitle: 'Travellers (Budget)',
+      peopleTitle: 'Travellers',
       peopleDesc:
-        'Manage the travellers available to tag and split Budget expenses.',
-      peoplePlaceholder: 'Traveller name (e.g. Grandma)...',
+        'Add or remove travellers and set their age to automate activity compatibility, personalise the AI journal, and split the budget.',
+      peoplePlaceholder: 'Traveller name...',
+      peopleAgePlaceholder: 'Age',
+      peopleYearsUnit: 'yo',
+      peopleSetAge: '+ age',
       paymentsTitle: 'Payment methods',
       paymentsDesc:
         'Customise the cards and payment methods available in Budget.',

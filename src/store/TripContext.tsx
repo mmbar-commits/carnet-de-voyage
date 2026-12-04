@@ -10,6 +10,8 @@ import {
 } from 'react';
 import { TRIP_DAYS } from '../data/days';
 import { getDayLabel } from '../i18n/translations';
+import { formatTravelersForAi } from '../utils/compatibility';
+import { getDefaultDayIdForTrip } from '../utils/tripDay';
 import {
   buildMonogram,
   buildTripSummary,
@@ -51,7 +53,6 @@ import {
   isValidTripState,
   loadFamilyCode,
   loadLanguagePreference,
-  loadSelectedDay,
   loadTripsIndex,
   loadTripStateForCode,
   loadUserTripsIndex,
@@ -255,7 +256,8 @@ interface TripContextValue {
   deleteExpense: (expenseId: string) => void;
   updateRates: (rates: ExchangeRates) => void;
   updateCurrencies: (currencies: TripCurrencies, rate?: number) => void;
-  addPerson: (name: string) => void;
+  addPerson: (name: string, age?: number) => void;
+  updatePersonAge: (name: string, age?: number) => void;
   removePerson: (name: string) => void;
   addPaymentMethod: (name: string) => void;
   removePaymentMethod: (name: string) => void;
@@ -349,14 +351,15 @@ export function TripProvider({ children }: { children: ReactNode }) {
       tripBundle.state.days && tripBundle.state.days.length > 0
         ? tripBundle.state.days
         : TRIP_DAYS;
-    const stored = loadSelectedDay(initialDays[0].id);
-    return initialDays.some((d) => d.id === stored) ? stored : initialDays[0].id;
+    return getDefaultDayIdForTrip(initialDays, tripBundle.state.meta.timezone);
   });
 
   const selectedDayId = useMemo(() => {
     if (days.length === 0) return '';
-    return days.some((d) => d.id === selectedDayIdState) ? selectedDayIdState : days[0].id;
-  }, [days, selectedDayIdState]);
+    return days.some((d) => d.id === selectedDayIdState)
+      ? selectedDayIdState
+      : getDefaultDayIdForTrip(days, state.meta.timezone);
+  }, [days, selectedDayIdState, state.meta.timezone]);
 
   useEffect(() => {
     if (selectedDayId && selectedDayId !== selectedDayIdState) {
@@ -718,19 +721,29 @@ export function TripProvider({ children }: { children: ReactNode }) {
       try {
         const params = new URLSearchParams(window.location.search);
         const deepTrip = params.get('trip');
+        const deepDay = params.get('day');
         if (deepTrip) {
           const cleanCode = normalizeFamilyCode(deepTrip);
           params.delete('trip');
+          if (deepDay) params.delete('day');
           const nextSearch = params.toString();
           const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
           window.history.replaceState({}, '', nextUrl);
           if (cleanCode) {
             setActiveTripId(cleanCode);
             const cached = loadUserTripState(authUser.id, cleanCode);
+            const targetState = cached ?? createSkeletonTripState(cleanCode);
             setTripBundle({
               code: cleanCode,
-              state: cached ?? createSkeletonTripState(cleanCode),
+              state: targetState,
             });
+            if (deepDay) {
+              setSelectedDayIdState(deepDay);
+            } else {
+              setSelectedDayIdState(
+                getDefaultDayIdForTrip(targetState.days, targetState.meta.timezone)
+              );
+            }
           }
         }
       } catch {
@@ -788,9 +801,11 @@ export function TripProvider({ children }: { children: ReactNode }) {
         saveFamilyCode(normalized);
         setPreviewReadOnly(false);
 
-        const firstDayId = nextState.days[0]?.id ?? TRIP_DAYS[0].id;
-        setSelectedDayIdState(firstDayId);
-        saveSelectedDay(firstDayId);
+        const defaultDayId =
+          getDefaultDayIdForTrip(nextState.days, nextState.meta.timezone) ||
+          TRIP_DAYS[0].id;
+        setSelectedDayIdState(defaultDayId);
+        saveSelectedDay(defaultDayId);
 
         setSyncStatus({
           mode: 'local',
@@ -825,8 +840,11 @@ export function TripProvider({ children }: { children: ReactNode }) {
       setActiveTab('planning');
       setHubNotice(null);
 
-      const firstDayId = nextState.days[0]?.id ?? '';
-      setSelectedDayIdState(firstDayId);
+      const defaultDayId = getDefaultDayIdForTrip(
+        nextState.days,
+        nextState.meta.timezone
+      );
+      setSelectedDayIdState(defaultDayId);
 
       setSyncStatus({
         mode: 'supabase_ready',
@@ -994,7 +1012,9 @@ export function TripProvider({ children }: { children: ReactNode }) {
         setPreviewReadOnly(false);
         setActiveTab('planning');
         setHubNotice(null);
-        setSelectedDayIdState(nextState.days[0]?.id ?? '');
+        setSelectedDayIdState(
+          getDefaultDayIdForTrip(nextState.days, nextState.meta.timezone)
+        );
         setSyncStatus({
           mode: 'synced',
           familyCode: normalized,
@@ -1334,8 +1354,10 @@ export function TripProvider({ children }: { children: ReactNode }) {
           setActiveTab('planning');
           setHubNotice(null);
 
-          const firstDayId = newState.days[0]?.id ?? input.startDate;
-          setSelectedDayIdState(firstDayId);
+          const defaultDayId =
+            getDefaultDayIdForTrip(newState.days, newState.meta.timezone) ||
+            input.startDate;
+          setSelectedDayIdState(defaultDayId);
           setSyncStatus({
             mode: 'synced',
             familyCode: newTripId,
@@ -1356,9 +1378,11 @@ export function TripProvider({ children }: { children: ReactNode }) {
         saveFamilyCode(newTripId);
         setPreviewReadOnly(false);
 
-        const firstDayId = newState.days[0]?.id ?? input.startDate;
-        setSelectedDayIdState(firstDayId);
-        saveSelectedDay(firstDayId);
+        const defaultDayId =
+          getDefaultDayIdForTrip(newState.days, newState.meta.timezone) ||
+          input.startDate;
+        setSelectedDayIdState(defaultDayId);
+        saveSelectedDay(defaultDayId);
 
         return { ok: true, tripId: newTripId };
       } catch (err: unknown) {
@@ -1867,7 +1891,11 @@ export function TripProvider({ children }: { children: ReactNode }) {
             bookingStatus: s.bookingStatus,
             cost: s.costGbp,
           })),
-          people: currentState.people,
+          people: formatTravelersForAi(
+            currentState.people,
+            currentState.travelerAges,
+            lang
+          ),
           language: lang,
           existingNote: currentState.memories[dayId]?.note?.trim() || undefined,
         });
@@ -1990,16 +2018,55 @@ export function TripProvider({ children }: { children: ReactNode }) {
   );
 
   const addPerson = useCallback(
-    (rawName: string) => {
+    (rawName: string, rawAge?: number) => {
       const name = rawName.trim();
       if (!name) return;
+      const validAge =
+        typeof rawAge === 'number' && Number.isFinite(rawAge) && rawAge >= 0 && rawAge <= 120
+          ? Math.floor(rawAge)
+          : undefined;
       mutate((prev) => {
-        if (prev.people.some((p) => p.toLowerCase() === name.toLowerCase())) {
-          return prev;
+        const existing = prev.people.find((p) => p.toLowerCase() === name.toLowerCase());
+        if (existing) {
+          if (validAge === undefined) return prev;
+          return {
+            ...prev,
+            travelerAges: {
+              ...(prev.travelerAges ?? {}),
+              [existing]: validAge,
+            },
+          };
+        }
+        const nextAges = { ...(prev.travelerAges ?? {}) };
+        if (validAge !== undefined) {
+          nextAges[name] = validAge;
         }
         return {
           ...prev,
           people: [...prev.people, name],
+          travelerAges: Object.keys(nextAges).length > 0 ? nextAges : prev.travelerAges,
+        };
+      });
+    },
+    [mutate]
+  );
+
+  const updatePersonAge = useCallback(
+    (name: string, rawAge?: number) => {
+      const validAge =
+        typeof rawAge === 'number' && Number.isFinite(rawAge) && rawAge >= 0 && rawAge <= 120
+          ? Math.floor(rawAge)
+          : undefined;
+      mutate((prev) => {
+        const nextAges = { ...(prev.travelerAges ?? {}) };
+        if (validAge === undefined) {
+          delete nextAges[name];
+        } else {
+          nextAges[name] = validAge;
+        }
+        return {
+          ...prev,
+          travelerAges: Object.keys(nextAges).length > 0 ? nextAges : undefined,
         };
       });
     },
@@ -2008,13 +2075,18 @@ export function TripProvider({ children }: { children: ReactNode }) {
 
   const removePerson = useCallback(
     (name: string) => {
-      mutate((prev) => ({
-        ...prev,
-        people: prev.people.filter((p) => p !== name),
-        expenses: prev.expenses.map((e) =>
-          e.person === name ? { ...e, person: undefined } : e
-        ),
-      }));
+      mutate((prev) => {
+        const nextAges = { ...(prev.travelerAges ?? {}) };
+        delete nextAges[name];
+        return {
+          ...prev,
+          people: prev.people.filter((p) => p !== name),
+          travelerAges: Object.keys(nextAges).length > 0 ? nextAges : undefined,
+          expenses: prev.expenses.map((e) =>
+            e.person === name ? { ...e, person: undefined } : e
+          ),
+        };
+      });
     },
     [mutate]
   );
@@ -2473,6 +2545,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
       updateRates,
       updateCurrencies,
       addPerson,
+      updatePersonAge,
       removePerson,
       addPaymentMethod,
       removePaymentMethod,
@@ -2562,6 +2635,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
       updateRates,
       updateCurrencies,
       addPerson,
+      updatePersonAge,
       removePerson,
       addPaymentMethod,
       removePaymentMethod,

@@ -8,9 +8,18 @@ import {
   MapPin,
 } from 'lucide-react';
 import { BONUS_ACTIVITIES } from '../data/bonusActivities';
-import { getDayLabel, getTagLabel, UI_TEXT } from '../i18n/translations';
+import {
+  getDayLabel,
+  getKidRatingLabel,
+  getTagLabel,
+  UI_TEXT,
+} from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
 import type { ActivityTag, BonusActivity, TripDay } from '../types/trip';
+import {
+  computeStepCompatibility,
+  getYoungestTravelerAge,
+} from '../utils/compatibility';
 
 type ScopeFilter = 'all' | 'planned' | 'bonus';
 const ALL_TAGS: ActivityTag[] = ['gratuit', 'resident_th', 'interieur', 'top_4_ans'];
@@ -21,6 +30,10 @@ export function ActivitesTab() {
     useTrip();
   const t = UI_TEXT[lang];
   const isLondon = Boolean(state.meta.isLondonDefault);
+  const youngestAge = useMemo(
+    () => getYoungestTravelerAge(state.people, state.travelerAges),
+    [state.people, state.travelerAges]
+  );
 
   const [scope, setScope] = useState<ScopeFilter>(() =>
     isLondon ? 'bonus' : 'planned'
@@ -49,6 +62,18 @@ export function ActivitesTab() {
 
   const visibleTags = isLondon ? ALL_TAGS : GENERIC_TAGS;
 
+  const getDynamicTagLabel = (tag: ActivityTag): string => {
+    if (tag === 'top_4_ans') {
+      if (typeof youngestAge === 'number') {
+        return lang === 'fr' ? `Top ${youngestAge} ans` : `Top age ${youngestAge}`;
+      }
+      if (!isLondon) {
+        return lang === 'fr' ? 'Adapté à tous' : 'All ages';
+      }
+    }
+    return getTagLabel(tag, lang);
+  };
+
   const toggleTag = (tag: ActivityTag) => {
     setActiveTags((prev) =>
       prev.includes(tag) ? prev.filter((x) => x !== tag) : [...prev, tag]
@@ -66,7 +91,7 @@ export function ActivitesTab() {
   }, [state.steps]);
 
   const plannedActivities = useMemo(
-    () => state.steps.filter((s) => s.kind !== 'repas'),
+    () => state.steps.filter((s) => s.kind !== 'repas' && s.kind !== 'transport'),
     [state.steps]
   );
 
@@ -75,9 +100,34 @@ export function ActivitesTab() {
     return plannedActivities.filter((step) => {
       if (activeTags.length === 0) return true;
       const stepTags = step.tags ?? [];
-      return activeTags.every((tag) => stepTags.includes(tag));
+      return activeTags.every((tag) => {
+        if (tag === 'gratuit') {
+          return stepTags.includes('gratuit') || step.costGbp === 0;
+        }
+        if (tag === 'top_4_ans') {
+          if (stepTags.includes('top_4_ans')) return true;
+          const compat = computeStepCompatibility(
+            step,
+            state.people,
+            state.travelerAges,
+            state.meta.isLondonDefault,
+            lang
+          );
+          return compat.length > 0 && compat.every((c) => c.rating !== 'Calme' && !c.belowMinAge);
+        }
+        return stepTags.includes(tag);
+      });
     });
-  }, [isLondon, scope, plannedActivities, activeTags]);
+  }, [
+    isLondon,
+    scope,
+    plannedActivities,
+    activeTags,
+    state.people,
+    state.travelerAges,
+    state.meta.isLondonDefault,
+    lang,
+  ]);
 
   const filteredBonus = useMemo(() => {
     if (!isLondon || scope === 'planned') return [];
@@ -153,7 +203,7 @@ export function ActivitesTab() {
                   : 'border-[#ECE7DE] bg-white font-light text-[#143B2B]'
               }`}
             >
-              {getTagLabel(tag, lang)}
+              {getDynamicTagLabel(tag)}
             </button>
           );
         })}
@@ -317,6 +367,13 @@ export function ActivitesTab() {
           {filteredPlanned.map((step) => {
             const day = dayMap[step.dayId];
             const dl = day ? getDayLabel(day, lang) : undefined;
+            const compat = computeStepCompatibility(
+              step,
+              state.people,
+              state.travelerAges,
+              state.meta.isLondonDefault,
+              lang
+            );
             return (
               <div
                 key={step.id}
@@ -336,6 +393,18 @@ export function ActivitesTab() {
                   <p className="font-editorial mt-0.5 truncate text-[19px] font-medium text-[#143B2B]">
                     {step.title}
                   </p>
+                  {compat.length > 0 && (
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-light text-[#5F7067]">
+                      {compat.map((c, idx) => (
+                        <span key={c.name} className="inline-flex items-center gap-1.5">
+                          {idx > 0 && <span className="text-[#D4CBB9]">•</span>}
+                          <span className={c.belowMinAge ? 'font-normal text-[#7C2D36]' : undefined}>
+                            {c.name} · {getKidRatingLabel(c.rating, lang)}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <button

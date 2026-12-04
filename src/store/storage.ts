@@ -53,6 +53,11 @@ export const DEFAULT_CURRENCIES: TripCurrencies = {
 
 export const DEFAULT_PEOPLE: string[] = ['Famille', 'Mehdi', 'Aïda', 'Aya', 'Adam'];
 
+export const DEFAULT_LONDON_TRAVELER_AGES: Record<string, number> = {
+  Aya: 8,
+  Adam: 4,
+};
+
 export const DEFAULT_UPDATED_AT = '1970-01-01T00:00:00.000Z';
 
 export function createDefaultState(): TripState {
@@ -68,6 +73,7 @@ export function createDefaultState(): TripState {
     rates: { ...DEFAULT_RATES },
     currencies: { ...DEFAULT_CURRENCIES },
     people: [...DEFAULT_PEOPLE],
+    travelerAges: { ...DEFAULT_LONDON_TRAVELER_AGES },
     paymentMethods: [...PAYMENT_METHODS],
     practicalNotes: [],
   };
@@ -306,6 +312,22 @@ export function migrateTripState(
   const aiJournals =
     rawAiJournals && typeof rawAiJournals === 'object' ? rawAiJournals : undefined;
 
+  const rawTravelerAges = (parsed as Partial<TripState>).travelerAges;
+  const travelerAges: Record<string, number> = {};
+  if (rawTravelerAges && typeof rawTravelerAges === 'object') {
+    for (const [k, v] of Object.entries(rawTravelerAges)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 120) {
+        travelerAges[k] = Math.floor(v);
+      }
+    }
+  } else if (isLondon) {
+    for (const [k, v] of Object.entries(DEFAULT_LONDON_TRAVELER_AGES)) {
+      if (people.includes(k)) {
+        travelerAges[k] = v;
+      }
+    }
+  }
+
   return {
     ...(isLondon ? createDefaultState() : {}),
     ...parsed,
@@ -322,6 +344,7 @@ export function migrateTripState(
     expenses,
     checklist: parsed.checklist ?? [],
     people,
+    ...(Object.keys(travelerAges).length > 0 ? { travelerAges } : { travelerAges: undefined }),
     paymentMethods,
     practicalNotes,
     currencies,

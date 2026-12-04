@@ -63,6 +63,9 @@ export interface TripStep {
   ayaNote: string;
   adamRating: KidCompatibility;
   adamNote: string;
+  minAge?: number;
+  travelerRatings?: Record<string, KidCompatibility>;
+  travelerNotes?: Record<string, string>;
   bookingStatus: BookingStatus;
   done: boolean;
   costGbp?: number;
@@ -255,6 +258,7 @@ export interface TripState {
   rates: ExchangeRates;
   currencies: TripCurrencies;
   people: string[];
+  travelerAges?: Record<string, number>;
   paymentMethods: string[];
   practicalNotes: PracticalNote[];
   hideBudgetForViewers?: boolean;

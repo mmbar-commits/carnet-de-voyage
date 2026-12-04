@@ -24,6 +24,7 @@ import {
 } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
 import type { BookingStatus, TransportMode, TripStep } from '../types/trip';
+import { computeStepCompatibility } from '../utils/compatibility';
 import { TransportModeIcon } from './TransportModeIcon';
 
 const BOOKING_STYLE: Record<BookingStatus, string> = {
@@ -97,6 +98,13 @@ export function StepCard({
   const transportMode: TransportMode = isValidTransportMode(step.transportMode)
     ? step.transportMode
     : 'autre';
+  const compatibility = computeStepCompatibility(
+    step,
+    state.people,
+    state.travelerAges,
+    state.meta.isLondonDefault,
+    lang
+  );
 
   return (
     <article
@@ -291,12 +299,29 @@ export function StepCard({
             </>
           ) : (
             <>
-              <span>Aya · {getKidRatingLabel(step.ayaRating, lang)}</span>
-              <span className="text-[#D4CBB9]">•</span>
-              <span>Adam · {getKidRatingLabel(step.adamRating, lang)}</span>
+              {compatibility.map((item, idx) => (
+                <span key={item.name} className="inline-flex items-center gap-2">
+                  {idx > 0 && <span className="text-[#D4CBB9]">•</span>}
+                  <span
+                    className={
+                      item.belowMinAge ? 'font-normal text-[#7C2D36]' : undefined
+                    }
+                  >
+                    {item.name} · {getKidRatingLabel(item.rating, lang)}
+                  </span>
+                </span>
+              ))}
+              {typeof step.minAge === 'number' && step.minAge > 0 && compatibility.length === 0 && (
+                <span>
+                  {lang === 'fr' ? `Dès ${step.minAge} ans` : `Age ${step.minAge}+`}
+                </span>
+              )}
               {typeof step.costGbp === 'number' && (
                 <>
-                  <span className="text-[#D4CBB9]">•</span>
+                  {(compatibility.length > 0 ||
+                    (typeof step.minAge === 'number' && step.minAge > 0)) && (
+                    <span className="text-[#D4CBB9]">•</span>
+                  )}
                   <span className="font-normal text-[#143B2B]">
                     {step.costGbp === 0
                       ? t.free
@@ -357,16 +382,21 @@ export function StepCard({
             {step.description}
           </p>
 
-          {!isTransport && (
+          {!isTransport && compatibility.length > 0 && (
             <div className="space-y-2 rounded-xl bg-white/70 px-3.5 py-3 text-[12.5px] font-light leading-relaxed text-[#5F7067]">
-              <p>
-                <span className="font-medium text-[#143B2B]">Aya (8) — </span>
-                {step.ayaNote}
-              </p>
-              <p>
-                <span className="font-medium text-[#143B2B]">Adam (4) — </span>
-                {step.adamNote}
-              </p>
+              {compatibility.map((item) => (
+                <p key={item.name}>
+                  <span
+                    className={`font-medium ${
+                      item.belowMinAge ? 'text-[#7C2D36]' : 'text-[#143B2B]'
+                    }`}
+                  >
+                    {item.name}
+                    {typeof item.age === 'number' ? ` (${item.age})` : ''} —{' '}
+                  </span>
+                  {item.note}
+                </p>
+              ))}
             </div>
           )}
 

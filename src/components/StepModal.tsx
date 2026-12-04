@@ -435,8 +435,9 @@ export function StepModal({
               <input
                 id="step-cost-input"
                 type="number"
+                inputMode="decimal"
                 min="0"
-                step="0.5"
+                step="any"
                 value={costGbp}
                 onChange={(e) => setCostGbp(e.target.value)}
                 placeholder="0"

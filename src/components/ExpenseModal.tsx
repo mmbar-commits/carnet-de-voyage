@@ -150,9 +150,10 @@ export function ExpenseModal({
               <input
                 id="expense-amount-input"
                 type="number"
+                inputMode="decimal"
                 required
                 min="0"
-                step="0.01"
+                step="any"
                 value={amountGbp}
                 onChange={(e) => setAmountGbp(e.target.value)}
                 placeholder="25.00"

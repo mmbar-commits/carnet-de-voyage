@@ -206,10 +206,10 @@ export function StepModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="step-modal-title"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#143B2B]/40 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+      className="fixed inset-0 z-[70] flex items-end justify-center bg-[#143B2B]/40 p-0 backdrop-blur-xs sm:items-center sm:p-4"
     >
-      <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[#E7E2D8] bg-[#FAF8F4] p-5 shadow-xl sm:rounded-3xl">
-        <div className="flex items-center justify-between border-b border-[#E7E2D8] pb-3">
+      <div className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-[#E7E2D8] bg-[#FAF8F4] shadow-xl sm:rounded-3xl">
+        <div className="flex shrink-0 items-center justify-between border-b border-[#E7E2D8] px-5 pt-4 pb-3">
           <h2
             id="step-modal-title"
             className="font-editorial text-[24px] font-semibold text-[#143B2B]"
@@ -226,7 +226,8 @@ export function StepModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-3.5 text-[13px]">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-5 py-4 text-[13px]">
           <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-[#E7E2D8] bg-white p-1">
             {(
               [
@@ -572,7 +573,9 @@ export function StepModal({
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-2 pt-2">
+          </div>
+
+          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#E7E2D8] bg-[#FAF8F4] px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
             {initialStep && onDelete ? (
               <button
                 type="button"

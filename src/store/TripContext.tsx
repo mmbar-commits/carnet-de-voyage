@@ -38,6 +38,7 @@ import type {
   TripAccessRole,
   TripCurrencies,
   TripDay,
+  TripFlight,
   TripMember,
   TripMeta,
   TripState,
@@ -262,10 +263,13 @@ interface TripContextValue {
   addPaymentMethod: (name: string) => void;
   removePaymentMethod: (name: string) => void;
 
-  // Practical notes
+  // Practical notes & Flights
   addPracticalNote: (note: Omit<PracticalNote, 'id'>) => void;
   updatePracticalNote: (id: string, patch: Partial<Omit<PracticalNote, 'id'>>) => void;
   deletePracticalNote: (id: string) => void;
+  addFlight: (flight: Omit<TripFlight, 'id'>) => void;
+  updateFlight: (id: string, patch: Partial<Omit<TripFlight, 'id'>>) => void;
+  deleteFlight: (id: string) => void;
 
   // Infos & Sync
   toggleChecklistItem: (itemId: string) => void;
@@ -2264,6 +2268,66 @@ export function TripProvider({ children }: { children: ReactNode }) {
     [mutate]
   );
 
+  const addFlight = useCallback(
+    (flight: Omit<TripFlight, 'id'>) => {
+      const code = flight.flightNumber.replace(/\s+/g, '').toUpperCase();
+      if (!code) return;
+      const statusUrl =
+        flight.statusUrl?.trim() ||
+        `https://www.flightradar24.com/data/flights/${code.toLowerCase()}`;
+      mutate((prev) => ({
+        ...prev,
+        flights: [
+          ...(prev.flights ?? []),
+          {
+            ...flight,
+            id: generateId('flight'),
+            flightNumber: code,
+            statusUrl,
+          },
+        ],
+      }));
+    },
+    [mutate]
+  );
+
+  const updateFlight = useCallback(
+    (id: string, patch: Partial<Omit<TripFlight, 'id'>>) => {
+      mutate((prev) => ({
+        ...prev,
+        flights: (prev.flights ?? []).map((f) => {
+          if (f.id !== id) return f;
+          const nextCode =
+            patch.flightNumber !== undefined
+              ? patch.flightNumber.replace(/\s+/g, '').toUpperCase()
+              : f.flightNumber;
+          return {
+            ...f,
+            ...patch,
+            flightNumber: nextCode,
+            statusUrl:
+              patch.statusUrl?.trim() ||
+              f.statusUrl ||
+              (nextCode
+                ? `https://www.flightradar24.com/data/flights/${nextCode.toLowerCase()}`
+                : undefined),
+          };
+        }),
+      }));
+    },
+    [mutate]
+  );
+
+  const deleteFlight = useCallback(
+    (id: string) => {
+      mutate((prev) => ({
+        ...prev,
+        flights: (prev.flights ?? []).filter((f) => f.id !== id),
+      }));
+    },
+    [mutate]
+  );
+
   const toggleChecklistItem = useCallback(
     (itemId: string) => {
       mutate((prev) => ({
@@ -2652,6 +2716,9 @@ export function TripProvider({ children }: { children: ReactNode }) {
       addPracticalNote,
       updatePracticalNote,
       deletePracticalNote,
+      addFlight,
+      updateFlight,
+      deleteFlight,
       toggleChecklistItem,
       addChecklistItem,
       deleteChecklistItem,
@@ -2742,6 +2809,9 @@ export function TripProvider({ children }: { children: ReactNode }) {
       addPracticalNote,
       updatePracticalNote,
       deletePracticalNote,
+      addFlight,
+      updateFlight,
+      deleteFlight,
       toggleChecklistItem,
       addChecklistItem,
       deleteChecklistItem,

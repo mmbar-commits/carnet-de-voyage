@@ -245,6 +245,25 @@ export interface PracticalNote {
   mapsQuery?: string;
 }
 
+export type FlightDirection = 'outbound' | 'inbound' | 'other';
+
+export interface TripFlight {
+  id: string;
+  direction: FlightDirection;
+  flightNumber: string;
+  airline?: string;
+  date: string;
+  from: string;
+  to: string;
+  departure: string;
+  arrival: string;
+  fromTerminal?: string;
+  toTerminal?: string;
+  gateNote?: string;
+  baggageNote?: string;
+  statusUrl?: string;
+}
+
 export interface TripSummary {
   id: string;
   title: string;
@@ -273,5 +292,6 @@ export interface TripState {
   travelerAges?: Record<string, number>;
   paymentMethods: string[];
   practicalNotes: PracticalNote[];
+  flights?: TripFlight[];
   hideBudgetForViewers?: boolean;
 }

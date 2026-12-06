@@ -939,3 +939,67 @@ export function subscribeToMyInvites(
     }
   };
 }
+
+// ---------------------------------------------------------------------------
+// Flight Lookup (Supabase Edge Function: flight-lookup)
+// ---------------------------------------------------------------------------
+
+export interface FlightLookupData {
+  flightNumber: string;
+  airline: string;
+  from: string;
+  to: string;
+  departure: string;
+  arrival: string;
+  fromTerminal: string;
+  toTerminal: string;
+  gateNote: string;
+  statusUrl: string;
+}
+
+export async function lookupFlightRemote(payload: {
+  flightNumber: string;
+  date?: string;
+  language: 'fr' | 'en';
+}): Promise<FlightLookupData> {
+  const client = await getSupabaseClient();
+  if (!client) {
+    throw new Error(
+      payload.language === 'fr'
+        ? 'Supabase non configuré : impossible de rechercher le vol.'
+        : 'Supabase is not configured: unable to look up flight.'
+    );
+  }
+
+  const { data, error } = await client.functions.invoke('flight-lookup', {
+    body: payload,
+  });
+
+  if (error) {
+    let message = error.message || 'Flight lookup failed';
+    try {
+      const ctx = (error as { context?: Response }).context;
+      if (ctx && typeof ctx.json === 'function') {
+        const errBody = await ctx.json();
+        if (errBody && typeof errBody.error === 'string') {
+          message = errBody.error;
+        }
+      }
+    } catch {
+      // Keep default error message
+    }
+    throw new Error(message);
+  }
+
+  const f = (data as { flight?: FlightLookupData } | null)?.flight;
+  if (!f) {
+    throw new Error(
+      payload.language === 'fr'
+        ? 'Aucune information trouvée pour ce vol.'
+        : 'No information found for this flight.'
+    );
+  }
+
+  return f;
+}
+

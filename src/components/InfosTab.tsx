@@ -19,7 +19,6 @@ import {
   LogOut,
   MapPin,
   Pencil,
-  Plane,
   Plus,
   RotateCcw,
   Shield,
@@ -37,12 +36,12 @@ import {
 } from '../data/currencies';
 import {
   ACCOMMODATION_INFO,
-  FLIGHT_INFO,
   SUPABASE_AUTH_SQL_SNIPPET,
   TOWER_HAMLETS_MEMO,
 } from '../data/infos';
 import { UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
+import { FlightsCard } from './FlightsCard';
 import {
   getExistingPushSubscription,
   getNotificationPermission,
@@ -548,84 +547,14 @@ export function InfosTab() {
           </h2>
         </div>
 
+        {/* 1. Vols (tous les voyages) */}
+        <FlightsCard
+          isOpen={openSections.flights}
+          onToggle={() => toggleSection('flights')}
+        />
+
         {isLondon && (
           <>
-            {/* 1. Vols Royal Air Maroc */}
-            <article className="ivy-card overflow-hidden rounded-2xl">
-              <button
-                type="button"
-                id="infos-toggle-flights"
-                onClick={() => toggleSection('flights')}
-                className="flex w-full items-center justify-between gap-2 px-4 py-3.5 text-left"
-              >
-                <div className="flex items-center gap-2.5">
-                  <Plane className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
-                  <h3 className="font-editorial text-[21px] font-normal text-[#143B2B]">
-                    {t.infos.flightsTitle}
-                  </h3>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-light text-[#7C2D36]">
-                    {t.infos.cabinTag}
-                  </span>
-                  {openSections.flights ? (
-                    <ChevronUp className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
-                  ) : (
-                    <ChevronDown className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
-                  )}
-                </div>
-              </button>
-
-              {openSections.flights && (
-                <div className="space-y-3.5 border-t border-[#F2EDE4] px-4 py-3.5 text-[13px] font-light">
-                  {[
-                    { label: t.infos.outbound, f: FLIGHT_INFO.outbound },
-                    { label: t.infos.inbound, f: FLIGHT_INFO.inbound },
-                  ].map(({ label, f }, idx) => (
-                    <div
-                      key={f.code}
-                      className={`space-y-1 ${idx > 0 ? 'border-t border-[#F2EDE4] pt-3' : ''}`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-[11px] font-normal uppercase tracking-wider text-[#8F7038]">
-                          {label} · {f.code} · {f.date}
-                        </p>
-                        <a
-                          href={f.statusUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex shrink-0 items-center gap-1 text-[11px] font-normal text-[#143B2B] underline decoration-[#B39258]/70 underline-offset-2"
-                        >
-                          <span>{t.infos.track}</span>
-                          <ExternalLink className="h-3 w-3 stroke-[1.5] text-[#B39258]" />
-                        </a>
-                      </div>
-                      <p className="text-[#143B2B]">
-                        {f.from}{' '}
-                        <span className="font-medium tabular-nums">{f.departure}</span> →{' '}
-                        {f.to}{' '}
-                        <span className="font-medium tabular-nums">{f.arrival}</span>
-                      </p>
-                      <p className="text-[12px] text-[#5F7067]">
-                        {t.infos.terminals} :{' '}
-                        <span className="font-normal text-[#143B2B]">
-                          {f.fromTerminal}
-                        </span>{' '}
-                        →{' '}
-                        <span className="font-normal text-[#143B2B]">
-                          {f.toTerminal}
-                        </span>
-                      </p>
-                      <p className="text-[11.5px] text-[#5F7067]">{f.gateNote}</p>
-                    </div>
-                  ))}
-                  <p className="border-t border-[#F2EDE4] pt-2.5 text-[12px] text-[#5F7067]">
-                    {FLIGHT_INFO.baggageNote}.
-                  </p>
-                </div>
-              )}
-            </article>
-
             {/* 2. Appartement W1J 7SU */}
             <article className="ivy-card overflow-hidden rounded-2xl">
               <button

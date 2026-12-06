@@ -1,7 +1,7 @@
 import { isValidCurrencyCode } from '../data/currencies';
 import { TRIP_DAYS } from '../data/days';
 import { INITIAL_EXPENSES, PAYMENT_METHODS } from '../data/expenses';
-import { INITIAL_CHECKLIST } from '../data/infos';
+import { FLIGHT_INFO, INITIAL_CHECKLIST } from '../data/infos';
 import { INITIAL_STEPS } from '../data/steps';
 import { isValidTransportMode } from '../data/transports';
 import {
@@ -19,6 +19,7 @@ import type {
   PracticalNote,
   TripCurrencies,
   TripDay,
+  TripFlight,
   TripMeta,
   TripState,
   TripStep,
@@ -58,6 +59,41 @@ export const DEFAULT_LONDON_TRAVELER_AGES: Record<string, number> = {
   Adam: 4,
 };
 
+export const DEFAULT_LONDON_FLIGHTS: TripFlight[] = [
+  {
+    id: 'flight-ldn-outbound',
+    direction: 'outbound',
+    flightNumber: FLIGHT_INFO.outbound.code,
+    airline: FLIGHT_INFO.airline,
+    date: '2026-12-22',
+    from: FLIGHT_INFO.outbound.from,
+    to: FLIGHT_INFO.outbound.to,
+    departure: FLIGHT_INFO.outbound.departure,
+    arrival: FLIGHT_INFO.outbound.arrival,
+    fromTerminal: FLIGHT_INFO.outbound.fromTerminal,
+    toTerminal: FLIGHT_INFO.outbound.toTerminal,
+    gateNote: FLIGHT_INFO.outbound.gateNote,
+    baggageNote: FLIGHT_INFO.baggageNote,
+    statusUrl: FLIGHT_INFO.outbound.statusUrl,
+  },
+  {
+    id: 'flight-ldn-inbound',
+    direction: 'inbound',
+    flightNumber: FLIGHT_INFO.inbound.code,
+    airline: FLIGHT_INFO.airline,
+    date: '2027-01-01',
+    from: FLIGHT_INFO.inbound.from,
+    to: FLIGHT_INFO.inbound.to,
+    departure: FLIGHT_INFO.inbound.departure,
+    arrival: FLIGHT_INFO.inbound.arrival,
+    fromTerminal: FLIGHT_INFO.inbound.fromTerminal,
+    toTerminal: FLIGHT_INFO.inbound.toTerminal,
+    gateNote: FLIGHT_INFO.inbound.gateNote,
+    baggageNote: FLIGHT_INFO.baggageNote,
+    statusUrl: FLIGHT_INFO.inbound.statusUrl,
+  },
+];
+
 export const DEFAULT_UPDATED_AT = '1970-01-01T00:00:00.000Z';
 
 export function createDefaultState(): TripState {
@@ -76,6 +112,7 @@ export function createDefaultState(): TripState {
     travelerAges: { ...DEFAULT_LONDON_TRAVELER_AGES },
     paymentMethods: [...PAYMENT_METHODS],
     practicalNotes: [],
+    flights: DEFAULT_LONDON_FLIGHTS.map((f) => ({ ...f })),
   };
 }
 
@@ -328,6 +365,19 @@ export function migrateTripState(
     }
   }
 
+  const rawFlights = (parsed as Partial<TripState>).flights;
+  const flights: TripFlight[] = Array.isArray(rawFlights)
+    ? rawFlights.filter(
+        (f): f is TripFlight =>
+          Boolean(f) &&
+          typeof f === 'object' &&
+          typeof f.id === 'string' &&
+          typeof f.flightNumber === 'string'
+      )
+    : isLondon
+      ? DEFAULT_LONDON_FLIGHTS.map((f) => ({ ...f }))
+      : [];
+
   return {
     ...(isLondon ? createDefaultState() : {}),
     ...parsed,
@@ -347,6 +397,7 @@ export function migrateTripState(
     ...(Object.keys(travelerAges).length > 0 ? { travelerAges } : { travelerAges: undefined }),
     paymentMethods,
     practicalNotes,
+    flights,
     currencies,
     rates: {
       madPerGbp:

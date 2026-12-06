@@ -47,6 +47,14 @@ export type TransportMode =
   | 'marche'
   | 'autre';
 
+export interface StepExpenseItem {
+  id: string;
+  label: string;
+  amount: number;
+  people?: string[];
+  forAll?: boolean;
+}
+
 export interface TripStep {
   id: string;
   dayId: string;
@@ -70,6 +78,7 @@ export interface TripStep {
   done: boolean;
   costGbp?: number;
   costNote?: string;
+  expenses?: StepExpenseItem[];
   isTowerHamletsBenefit?: boolean;
   fullPriceGbp?: number;
   tags?: ActivityTag[];
@@ -169,8 +178,11 @@ export interface Expense {
   paid: boolean;
   paymentMethod?: string;
   person?: string;
+  people?: string[];
+  forAll?: boolean;
   note?: string;
   linkedStepId?: string;
+  linkedStepExpenseId?: string;
   isTowerHamletsBenefit?: boolean;
   savedGbp?: number;
 }

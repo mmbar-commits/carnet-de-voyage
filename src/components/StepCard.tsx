@@ -25,6 +25,7 @@ import {
 import { useTrip } from '../store/TripContext';
 import type { BookingStatus, TransportMode, TripStep } from '../types/trip';
 import { computeStepCompatibility } from '../utils/compatibility';
+import { formatExpensePeopleLabel } from '../utils/expensePeople';
 import { TransportModeIcon } from './TransportModeIcon';
 
 const BOOKING_STYLE: Record<BookingStatus, string> = {
@@ -397,6 +398,54 @@ export function StepCard({
                   {item.note}
                 </p>
               ))}
+            </div>
+          )}
+
+          {step.expenses && step.expenses.length > 0 && (
+            <div className="space-y-1.5 rounded-xl border border-[#ECE7DE] bg-white/80 px-3.5 py-2.5 text-[12px]">
+              <div className="flex items-center justify-between text-[10.5px] font-medium uppercase tracking-wider text-[#8F7038]">
+                <span>
+                  {lang === 'fr' ? 'Dépenses détaillées' : 'Itemized expenses'}
+                </span>
+                <span className="tabular-nums text-[#143B2B]">
+                  {formatCurrencyAmount(
+                    step.costGbp ??
+                      step.expenses.reduce((sum, item) => sum + item.amount, 0),
+                    state.currencies.tripCurrency,
+                    locale
+                  )}
+                </span>
+              </div>
+              <div className="divide-y divide-[#F2EDE4]">
+                {step.expenses.map((item, itemIdx) => {
+                  const who = formatExpensePeopleLabel(item, lang);
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-2 py-1.5"
+                    >
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        <span className="truncate font-normal text-[#143B2B]">
+                          {item.label ||
+                            `${lang === 'fr' ? 'Dépense' : 'Expense'} ${itemIdx + 1}`}
+                        </span>
+                        {who && (
+                          <span className="rounded-full bg-[#F5F1E8] px-2 py-0.5 text-[10.5px] font-light text-[#5F7067]">
+                            {who}
+                          </span>
+                        )}
+                      </div>
+                      <span className="shrink-0 font-normal tabular-nums text-[#143B2B]">
+                        {formatCurrencyAmount(
+                          item.amount,
+                          state.currencies.tripCurrency,
+                          locale
+                        )}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 

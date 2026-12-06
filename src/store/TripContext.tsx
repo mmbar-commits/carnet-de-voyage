@@ -1604,20 +1604,49 @@ export function TripProvider({ children }: { children: ReactNode }) {
         const daySteps = prev.steps.filter((s) => s.dayId === stepInput.dayId);
         const maxOrder = daySteps.reduce((max, s) => Math.max(max, s.order), 0);
         const newStepId = generateId('step');
+        const cleanStepExpenses = (stepInput.expenses ?? []).filter(
+          (item) => typeof item.amount === 'number' && !Number.isNaN(item.amount) && item.amount > 0
+        );
+        const computedCost =
+          cleanStepExpenses.length > 0
+            ? Math.round(cleanStepExpenses.reduce((sum, item) => sum + item.amount, 0) * 100) / 100
+            : stepInput.costGbp;
         const newStep: TripStep = {
           ...stepInput,
+          expenses: cleanStepExpenses.length > 0 ? cleanStepExpenses : undefined,
+          costGbp: computedCost,
           id: newStepId,
           order: maxOrder + 1,
         };
 
+        const linkedCategory: ExpenseCategory =
+          newStep.kind === 'transport'
+            ? 'transports'
+            : newStep.kind === 'repas'
+              ? 'repas'
+              : 'activites';
+
         const nextExpenses = [...prev.expenses];
-        if (typeof newStep.costGbp === 'number' && newStep.costGbp > 0) {
-          const linkedCategory: ExpenseCategory =
-            newStep.kind === 'transport'
-              ? 'transports'
-              : newStep.kind === 'repas'
-                ? 'repas'
-                : 'activites';
+        if (cleanStepExpenses.length > 0) {
+          for (const item of cleanStepExpenses) {
+            const forAll = Boolean(item.forAll);
+            const assignedPeople = forAll ? undefined : item.people?.filter(Boolean);
+            nextExpenses.push({
+              id: generateId('exp'),
+              dayId: newStep.dayId,
+              title: item.label.trim() ? `${newStep.title} — ${item.label.trim()}` : newStep.title,
+              category: linkedCategory,
+              amountGbp: item.amount,
+              paid: newStep.bookingStatus === 'reserve',
+              person: !forAll && assignedPeople?.length === 1 ? assignedPeople[0] : undefined,
+              people: !forAll && assignedPeople && assignedPeople.length > 0 ? assignedPeople : undefined,
+              forAll: forAll || undefined,
+              note: newStep.costNote || 'Ajouté depuis le Planning',
+              linkedStepId: newStepId,
+              linkedStepExpenseId: item.id,
+            });
+          }
+        } else if (typeof newStep.costGbp === 'number' && newStep.costGbp > 0) {
           nextExpenses.push({
             id: generateId('exp'),
             dayId: newStep.dayId,
@@ -1667,7 +1696,19 @@ export function TripProvider({ children }: { children: ReactNode }) {
       mutate((prev) => {
         const existing = prev.steps.find((s) => s.id === stepId);
         if (!existing) return prev;
-        const updatedStep: TripStep = { ...existing, ...patch };
+        const mergedStep: TripStep = { ...existing, ...patch };
+        const cleanStepExpenses = (mergedStep.expenses ?? []).filter(
+          (item) => typeof item.amount === 'number' && !Number.isNaN(item.amount) && item.amount > 0
+        );
+        const computedCost =
+          cleanStepExpenses.length > 0
+            ? Math.round(cleanStepExpenses.reduce((sum, item) => sum + item.amount, 0) * 100) / 100
+            : mergedStep.costGbp;
+        const updatedStep: TripStep = {
+          ...mergedStep,
+          expenses: cleanStepExpenses.length > 0 ? cleanStepExpenses : undefined,
+          costGbp: computedCost,
+        };
         const linkedCategory: ExpenseCategory =
           updatedStep.kind === 'transport'
             ? 'transports'
@@ -1676,40 +1717,74 @@ export function TripProvider({ children }: { children: ReactNode }) {
               : 'activites';
 
         const nextSteps = prev.steps.map((s) => (s.id === stepId ? updatedStep : s));
-        let nextExpenses = prev.expenses.map((exp) => {
-          if (exp.linkedStepId !== stepId) return exp;
-          return {
-            ...exp,
-            dayId: updatedStep.dayId,
-            title: updatedStep.title,
-            category: linkedCategory,
-            amountGbp:
-              typeof updatedStep.costGbp === 'number' ? updatedStep.costGbp : exp.amountGbp,
-            note: updatedStep.costNote ?? exp.note,
-          };
-        });
+        let nextExpenses: Expense[];
 
-        const hasLinked = nextExpenses.some((e) => e.linkedStepId === stepId);
-        if (!hasLinked && typeof updatedStep.costGbp === 'number' && updatedStep.costGbp > 0) {
-          nextExpenses = [
-            ...nextExpenses,
-            {
-              id: generateId('exp'),
+        if (cleanStepExpenses.length > 0) {
+          const prevLinkedByItemId = new Map<string, Expense>();
+          for (const exp of prev.expenses) {
+            if (exp.linkedStepId === stepId && exp.linkedStepExpenseId) {
+              prevLinkedByItemId.set(exp.linkedStepExpenseId, exp);
+            }
+          }
+          const otherExpenses = prev.expenses.filter((exp) => exp.linkedStepId !== stepId);
+          const syncedItems: Expense[] = cleanStepExpenses.map((item) => {
+            const old = prevLinkedByItemId.get(item.id);
+            const forAll = Boolean(item.forAll);
+            const assignedPeople = forAll ? undefined : item.people?.filter(Boolean);
+            return {
+              id: old?.id ?? generateId('exp'),
               dayId: updatedStep.dayId,
-              title: updatedStep.title,
+              title: item.label.trim()
+                ? `${updatedStep.title} — ${item.label.trim()}`
+                : updatedStep.title,
               category: linkedCategory,
-              amountGbp: updatedStep.costGbp,
-              paid: updatedStep.bookingStatus === 'reserve',
-              note: updatedStep.costNote || 'Lié au Planning',
+              amountGbp: item.amount,
+              paid: old ? old.paid : updatedStep.bookingStatus === 'reserve',
+              paymentMethod: old?.paymentMethod,
+              person: !forAll && assignedPeople?.length === 1 ? assignedPeople[0] : undefined,
+              people:
+                !forAll && assignedPeople && assignedPeople.length > 0
+                  ? assignedPeople
+                  : undefined,
+              forAll: forAll || undefined,
+              note: updatedStep.costNote ?? old?.note ?? 'Lié au Planning',
               linkedStepId: stepId,
-            },
-          ];
-        } else if (
-          hasLinked &&
-          typeof updatedStep.costGbp === 'number' &&
-          updatedStep.costGbp <= 0
-        ) {
-          nextExpenses = nextExpenses.filter((e) => e.linkedStepId !== stepId);
+              linkedStepExpenseId: item.id,
+            };
+          });
+          nextExpenses = [...otherExpenses, ...syncedItems];
+        } else {
+          // Single-cost mode (remove any old itemized sub-expenses first)
+          const singleLinked = prev.expenses.find(
+            (e) => e.linkedStepId === stepId && !e.linkedStepExpenseId
+          );
+          const otherExpenses = prev.expenses.filter((e) => e.linkedStepId !== stepId);
+          if (typeof updatedStep.costGbp === 'number' && updatedStep.costGbp > 0) {
+            nextExpenses = [
+              ...otherExpenses,
+              singleLinked
+                ? {
+                    ...singleLinked,
+                    dayId: updatedStep.dayId,
+                    title: updatedStep.title,
+                    category: linkedCategory,
+                    amountGbp: updatedStep.costGbp,
+                    note: updatedStep.costNote ?? singleLinked.note,
+                  }
+                : {
+                    id: generateId('exp'),
+                    dayId: updatedStep.dayId,
+                    title: updatedStep.title,
+                    category: linkedCategory,
+                    amountGbp: updatedStep.costGbp,
+                    paid: updatedStep.bookingStatus === 'reserve',
+                    note: updatedStep.costNote || 'Lié au Planning',
+                    linkedStepId: stepId,
+                  },
+            ];
+          } else {
+            nextExpenses = otherExpenses;
+          }
         }
 
         return {
@@ -2082,9 +2157,34 @@ export function TripProvider({ children }: { children: ReactNode }) {
           ...prev,
           people: prev.people.filter((p) => p !== name),
           travelerAges: Object.keys(nextAges).length > 0 ? nextAges : undefined,
-          expenses: prev.expenses.map((e) =>
-            e.person === name ? { ...e, person: undefined } : e
-          ),
+          steps: prev.steps.map((s) => {
+            if (!s.expenses || s.expenses.length === 0) return s;
+            return {
+              ...s,
+              expenses: s.expenses.map((item) => {
+                if (!item.people?.includes(name)) return item;
+                const filtered = item.people.filter((p) => p !== name);
+                return {
+                  ...item,
+                  people: filtered.length > 0 ? filtered : undefined,
+                };
+              }),
+            };
+          }),
+          expenses: prev.expenses.map((e) => {
+            const nextPeople = e.people?.filter((p) => p !== name);
+            const nextPerson =
+              e.person === name
+                ? nextPeople && nextPeople.length === 1
+                  ? nextPeople[0]
+                  : undefined
+                : e.person;
+            return {
+              ...e,
+              person: nextPerson,
+              people: nextPeople && nextPeople.length > 0 ? nextPeople : undefined,
+            };
+          }),
         };
       });
     },

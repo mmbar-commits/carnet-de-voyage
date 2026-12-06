@@ -13,6 +13,10 @@ import { formatCurrencyAmount, getCurrencyChipLabel } from '../data/currencies';
 import { getCategoryLabel, getDayLabel, UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
 import type { DisplayCurrency, Expense, ExpenseCategory, TripDay } from '../types/trip';
+import {
+  formatExpensePeopleLabel,
+  resolveExpensePeople,
+} from '../utils/expensePeople';
 import { ExpenseModal } from './ExpenseModal';
 
 const ALL_CATEGORIES: ExpenseCategory[] = [
@@ -196,24 +200,57 @@ export function BudgetTab() {
   const peopleGroups = useMemo(() => {
     const known = new Set<string>(state.people);
     const extras = new Set<string>();
+    const forAllItems: Expense[] = [];
+    const unspecifiedItems: Expense[] = [];
+
     for (const exp of state.expenses) {
-      if (exp.person && !known.has(exp.person)) {
-        extras.add(exp.person);
+      const resolved = resolveExpensePeople(exp);
+      if (resolved.forAll) {
+        forAllItems.push(exp);
+      } else if (resolved.people.length === 0) {
+        unspecifiedItems.push(exp);
+      } else {
+        for (const p of resolved.people) {
+          if (!known.has(p)) extras.add(p);
+        }
       }
     }
 
+    const groups: Array<{
+      id: string;
+      title: string;
+      items: Expense[];
+      subtotalGbp: number;
+    }> = [];
+
+    if (forAllItems.length > 0) {
+      groups.push({
+        id: '__all_travelers__',
+        title: lang === 'fr' ? 'Tous les voyageurs' : 'All travellers',
+        items: forAllItems,
+        subtotalGbp: forAllItems.reduce((sum, i) => sum + i.amountGbp, 0),
+      });
+    }
+
     const orderedPeople = [...state.people, ...Array.from(extras)];
-    const groups = orderedPeople.map((personName) => {
-      const items = state.expenses.filter((e) => e.person === personName);
-      return {
+    for (const personName of orderedPeople) {
+      const items: Expense[] = [];
+      let subtotalGbp = 0;
+      for (const exp of state.expenses) {
+        const resolved = resolveExpensePeople(exp);
+        if (!resolved.forAll && resolved.people.includes(personName)) {
+          items.push(exp);
+          subtotalGbp += exp.amountGbp / resolved.people.length;
+        }
+      }
+      groups.push({
         id: personName,
         title: personName,
         items,
-        subtotalGbp: items.reduce((sum, i) => sum + i.amountGbp, 0),
-      };
-    });
+        subtotalGbp: Math.round(subtotalGbp * 100) / 100,
+      });
+    }
 
-    const unspecifiedItems = state.expenses.filter((e) => !e.person);
     groups.push({
       id: 'non_precise_person',
       title: t.budget.unspecified,
@@ -222,7 +259,7 @@ export function BudgetTab() {
     });
 
     return groups;
-  }, [state.expenses, state.people, t.budget.unspecified]);
+  }, [state.expenses, state.people, t.budget.unspecified, lang]);
 
   const allDaysExpanded = dayGroups.every((g) => Boolean(expandedDays[g.id]));
   const setAllDaysExpanded = (expanded: boolean) => {
@@ -243,6 +280,7 @@ export function BudgetTab() {
       dayObj && dl
         ? `${lang === 'fr' ? 'J' : 'D'}${dayObj.dayNumber} · ${dl.dateShort}`
         : t.budget.globalBadge;
+    const assignedLabel = formatExpensePeopleLabel(item, lang);
 
     return (
       <li
@@ -292,8 +330,8 @@ export function BudgetTab() {
               {item.paymentMethod && (
                 <span className="text-[#143B2B]">· {item.paymentMethod}</span>
               )}
-              {item.person && (
-                <span className="text-[#83662F]">· {item.person}</span>
+              {assignedLabel && (
+                <span className="text-[#83662F]">· {assignedLabel}</span>
               )}
               {item.isTowerHamletsBenefit && item.savedGbp && (
                 <span className="text-[#83662F]">

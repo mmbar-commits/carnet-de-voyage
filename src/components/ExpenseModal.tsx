@@ -1,9 +1,13 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { Trash2, X } from 'lucide-react';
 import { getCurrencyChipLabel } from '../data/currencies';
 import { getCategoryLabel, getDayLabel, UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
 import type { Expense, ExpenseCategory } from '../types/trip';
+import {
+  getIndividualTravelers,
+  resolveExpensePeople,
+} from '../utils/expensePeople';
 
 interface ExpenseModalProps {
   defaultDayId: string;
@@ -28,6 +32,10 @@ export function ExpenseModal({
       ? `Montant (${tripCurrencyChip}) *`
       : `Amount (${tripCurrencyChip}) *`;
 
+  const initialAssigned = initialExpense
+    ? resolveExpensePeople(initialExpense)
+    : { forAll: false, people: [] };
+
   const [dayId, setDayId] = useState(initialExpense?.dayId ?? defaultDayId);
   const [title, setTitle] = useState(initialExpense?.title ?? '');
   const [category, setCategory] = useState<ExpenseCategory>(
@@ -39,9 +47,24 @@ export function ExpenseModal({
   const [paymentMethod, setPaymentMethod] = useState(
     initialExpense?.paymentMethod ?? ''
   );
-  const [person, setPerson] = useState(initialExpense?.person ?? '');
+  const [forAll, setForAll] = useState(initialAssigned.forAll);
+  const [selectedPeople, setSelectedPeople] = useState<string[]>(
+    initialAssigned.people
+  );
   const [paid, setPaid] = useState(initialExpense?.paid ?? false);
   const [note, setNote] = useState(initialExpense?.note ?? '');
+
+  const individualTravelers = useMemo(
+    () => getIndividualTravelers(state.people),
+    [state.people]
+  );
+
+  const togglePersonChip = (name: string) => {
+    setForAll(false);
+    setSelectedPeople((prev) =>
+      prev.includes(name) ? prev.filter((p) => p !== name) : [...prev, name]
+    );
+  };
 
   const paymentOptions =
     paymentMethod && !state.paymentMethods.includes(paymentMethod)
@@ -53,6 +76,8 @@ export function ExpenseModal({
     const numeric = Number(amountGbp.replace(',', '.'));
     if (!title.trim() || Number.isNaN(numeric) || numeric < 0) return;
 
+    const cleanPeople = forAll ? [] : selectedPeople.filter(Boolean);
+
     onSave({
       dayId,
       title: title.trim(),
@@ -60,9 +85,12 @@ export function ExpenseModal({
       amountGbp: Math.round(numeric * 100) / 100,
       paid,
       paymentMethod: paymentMethod || undefined,
-      person: person || undefined,
+      person: !forAll && cleanPeople.length === 1 ? cleanPeople[0] : undefined,
+      people: !forAll && cleanPeople.length > 0 ? cleanPeople : undefined,
+      forAll: forAll || undefined,
       note: note.trim() || undefined,
       linkedStepId: initialExpense?.linkedStepId,
+      linkedStepExpenseId: initialExpense?.linkedStepExpenseId,
       isTowerHamletsBenefit: initialExpense?.isTowerHamletsBenefit,
       savedGbp: initialExpense?.savedGbp,
     });
@@ -74,10 +102,10 @@ export function ExpenseModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="expense-modal-title"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#143B2B]/35 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+      className="fixed inset-0 z-[70] flex items-end justify-center bg-[#143B2B]/35 p-0 backdrop-blur-xs sm:items-center sm:p-4"
     >
-      <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-[#ECE7DE] bg-[#FAF8F4] p-5 shadow-xl sm:rounded-3xl">
-        <div className="flex items-center justify-between border-b border-[#ECE7DE] pb-3">
+      <div className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-[#ECE7DE] bg-[#FAF8F4] shadow-xl sm:rounded-3xl">
+        <div className="flex shrink-0 items-center justify-between border-b border-[#ECE7DE] px-5 pt-4 pb-3">
           <h2
             id="expense-modal-title"
             className="font-editorial text-[24px] font-normal text-[#143B2B]"
@@ -94,7 +122,8 @@ export function ExpenseModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-3.5 text-[13px] font-light">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-5 py-4 text-[13px] font-light">
           <div>
             <label
               htmlFor="expense-day-input"
@@ -185,7 +214,7 @@ export function ExpenseModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div>
             <div>
               <label
                 htmlFor="expense-payment-input"
@@ -207,27 +236,44 @@ export function ExpenseModal({
                 ))}
               </select>
             </div>
+          </div>
 
-            <div>
-              <label
-                htmlFor="expense-person-input"
-                className="mb-1 block text-[11px] font-normal uppercase tracking-wider text-[#5F7067]"
+          <div>
+            <span className="mb-1.5 block text-[11px] font-normal uppercase tracking-wider text-[#5F7067]">
+              {t.budget.personField}
+            </span>
+            <div className="flex flex-wrap gap-1.5 rounded-xl border border-[#ECE7DE] bg-white p-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setForAll((v) => !v);
+                  setSelectedPeople([]);
+                }}
+                className={`rounded-full px-3 py-1 text-[11.5px] transition ${
+                  forAll
+                    ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
+                    : 'border border-[#ECE7DE] bg-[#FAF8F4] font-light text-[#5F7067]'
+                }`}
               >
-                {t.budget.personField}
-              </label>
-              <select
-                id="expense-person-input"
-                value={person}
-                onChange={(e) => setPerson(e.target.value)}
-                className="w-full rounded-xl border border-[#ECE7DE] bg-white px-3 py-2.5 font-normal text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
-              >
-                <option value="">{t.budget.unspecified}</option>
-                {state.people.map((p) => (
-                  <option key={p} value={p}>
+                {lang === 'fr' ? 'Tous' : 'Everyone'}
+              </button>
+              {individualTravelers.map((p) => {
+                const active = !forAll && selectedPeople.includes(p);
+                return (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => togglePersonChip(p)}
+                    className={`rounded-full px-3 py-1 text-[11.5px] transition ${
+                      active
+                        ? 'bg-[#B39258] font-medium text-white'
+                        : 'border border-[#ECE7DE] bg-[#FAF8F4] font-light text-[#143B2B]'
+                    }`}
+                  >
                     {p}
-                  </option>
-                ))}
-              </select>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -258,8 +304,9 @@ export function ExpenseModal({
               {t.budget.alreadyPaid}
             </span>
           </label>
+          </div>
 
-          <div className="flex items-center justify-between gap-2 pt-2">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#ECE7DE] bg-[#FAF8F4] px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
             {initialExpense && onDelete ? (
               <button
                 type="button"

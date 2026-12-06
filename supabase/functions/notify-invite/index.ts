@@ -13,7 +13,7 @@ const CORS_HEADERS: Record<string, string> = {
 };
 
 interface NotifyBody {
-  event?: 'invite' | 'step_added';
+  event?: 'invite' | 'step_added' | 'flight_saved';
   familyCode?: string;
   tripTitle?: string;
   // For "invite"
@@ -24,6 +24,12 @@ interface NotifyBody {
   dayLabel?: string;
   stepTitle?: string;
   timeStart?: string;
+  // For "flight_saved"
+  flightAction?: 'added' | 'updated';
+  flightNumber?: string;
+  flightRoute?: string;
+  flightDate?: string;
+  flightTime?: string;
   language?: 'fr' | 'en';
 }
 
@@ -226,6 +232,91 @@ Deno.serve(async (req: Request) => {
       body: message,
       url: appUrl,
       tag: `step-${familyCode}-${dayId || 'day'}`,
+    });
+
+    const stats = await dispatchPushBatch(adminClient, rows, payload);
+    return jsonResponse(stats, 200);
+  }
+
+  // -------------------------------------------------------------------------
+  // Case 1b: Flight added or updated -> notify all other trip members
+  // -------------------------------------------------------------------------
+  if (event === 'flight_saved') {
+    const flightNumber = (body.flightNumber ?? '').trim().toUpperCase();
+    const flightRoute = (body.flightRoute ?? '').trim();
+    const flightDate = (body.flightDate ?? '').trim();
+    const flightTime = (body.flightTime ?? '').trim();
+    const isUpdate = body.flightAction === 'updated';
+
+    if (!flightNumber) {
+      return jsonResponse({ error: 'flightNumber is required' }, 400);
+    }
+
+    const { data: isEditor, error: editorErr } = await userClient.rpc('is_trip_editor', {
+      p_code: familyCode,
+    });
+    if (editorErr || !isEditor) {
+      return jsonResponse({ error: 'Only trip editors/admins can send flight notifications' }, 403);
+    }
+
+    const { data: members, error: membersErr } = await adminClient
+      .from('trip_members')
+      .select('email, user_id')
+      .eq('family_code', familyCode);
+
+    if (membersErr) {
+      return jsonResponse({ error: membersErr.message }, 500);
+    }
+
+    const recipientEmails = Array.from(
+      new Set(
+        ((members ?? []) as MemberRow[])
+          .filter(
+            (m) =>
+              m.user_id !== callerId &&
+              m.email.toLowerCase() !== callerEmail
+          )
+          .map((m) => m.email.toLowerCase())
+      )
+    );
+
+    if (recipientEmails.length === 0) {
+      return jsonResponse({ sent: 0, reason: 'no_other_members' }, 200);
+    }
+
+    const { data: subs, error: subsErr } = await adminClient
+      .from('push_subscriptions')
+      .select('id, endpoint, p256dh, auth')
+      .in('email', recipientEmails);
+
+    if (subsErr) {
+      return jsonResponse({ error: subsErr.message }, 500);
+    }
+
+    const rows = (subs ?? []) as PushSubRow[];
+    if (rows.length === 0) {
+      return jsonResponse({ sent: 0, reason: 'no_subscriptions' }, 200);
+    }
+
+    const details = [flightDate, flightTime, flightRoute].filter(Boolean).join(' · ');
+    const title =
+      lang === 'en'
+        ? `${tripTitle} · Flight ${flightNumber}`
+        : `${tripTitle} · Vol ${flightNumber}`;
+    const message =
+      lang === 'en'
+        ? `${actorName} ${isUpdate ? 'updated' : 'added'} flight ${flightNumber}${details ? ` (${details})` : ''}`
+        : `${actorName} a ${isUpdate ? 'modifié' : 'ajouté'} le vol ${flightNumber}${details ? ` (${details})` : ''}`;
+
+    const appUrl = `https://mmbar-commits.github.io/carnet-de-voyage/?trip=${encodeURIComponent(
+      familyCode
+    )}&tab=infos`;
+
+    const payload = JSON.stringify({
+      title,
+      body: message,
+      url: appUrl,
+      tag: `flight-${familyCode}-${flightNumber}`,
     });
 
     const stats = await dispatchPushBatch(adminClient, rows, payload);

@@ -85,6 +85,7 @@ import {
   pushRemoteState,
   resolveTripAccess,
   savePushSubscriptionRemote,
+  sendFlightSavedNotificationRemote,
   sendInviteNotificationRemote,
   sendPasswordResetEmail,
   sendStepAddedNotificationRemote,
@@ -726,10 +727,12 @@ export function TripProvider({ children }: { children: ReactNode }) {
         const params = new URLSearchParams(window.location.search);
         const deepTrip = params.get('trip');
         const deepDay = params.get('day');
+        const deepTab = params.get('tab');
         if (deepTrip) {
           const cleanCode = normalizeFamilyCode(deepTrip);
           params.delete('trip');
           if (deepDay) params.delete('day');
+          if (deepTab) params.delete('tab');
           const nextSearch = params.toString();
           const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
           window.history.replaceState({}, '', nextUrl);
@@ -741,6 +744,15 @@ export function TripProvider({ children }: { children: ReactNode }) {
               code: cleanCode,
               state: targetState,
             });
+            if (
+              deepTab === 'planning' ||
+              deepTab === 'carnet' ||
+              deepTab === 'activites' ||
+              deepTab === 'budget' ||
+              deepTab === 'infos'
+            ) {
+              setActiveTab(deepTab);
+            }
             if (deepDay) {
               setSelectedDayIdState(deepDay);
             } else {
@@ -2287,12 +2299,28 @@ export function TripProvider({ children }: { children: ReactNode }) {
           },
         ],
       }));
+
+      if (authRequired && authUserRef.current && bundleRef.current.code && canEditRef.current) {
+        const currentState = bundleRef.current.state;
+        const route = flight.from && flight.to ? `${flight.from} → ${flight.to}` : undefined;
+        void sendFlightSavedNotificationRemote({
+          familyCode: bundleRef.current.code,
+          tripTitle: currentState.meta.title || bundleRef.current.code,
+          flightAction: 'added',
+          flightNumber: code,
+          flightRoute: route,
+          flightDate: flight.date || undefined,
+          flightTime: flight.departure || undefined,
+          language: lang,
+        });
+      }
     },
-    [mutate]
+    [authRequired, lang, mutate]
   );
 
   const updateFlight = useCallback(
     (id: string, patch: Partial<Omit<TripFlight, 'id'>>) => {
+      const existing = (bundleRef.current.state.flights ?? []).find((f) => f.id === id);
       mutate((prev) => ({
         ...prev,
         flights: (prev.flights ?? []).map((f) => {
@@ -2314,8 +2342,30 @@ export function TripProvider({ children }: { children: ReactNode }) {
           };
         }),
       }));
+
+      if (authRequired && authUserRef.current && bundleRef.current.code && canEditRef.current) {
+        const currentState = bundleRef.current.state;
+        const mergedCode = (patch.flightNumber ?? existing?.flightNumber ?? '')
+          .replace(/\s+/g, '')
+          .toUpperCase();
+        if (mergedCode) {
+          const from = patch.from ?? existing?.from ?? '';
+          const to = patch.to ?? existing?.to ?? '';
+          const route = from && to ? `${from} → ${to}` : undefined;
+          void sendFlightSavedNotificationRemote({
+            familyCode: bundleRef.current.code,
+            tripTitle: currentState.meta.title || bundleRef.current.code,
+            flightAction: 'updated',
+            flightNumber: mergedCode,
+            flightRoute: route,
+            flightDate: (patch.date ?? existing?.date) || undefined,
+            flightTime: (patch.departure ?? existing?.departure) || undefined,
+            language: lang,
+          });
+        }
+      }
     },
-    [mutate]
+    [authRequired, lang, mutate]
   );
 
   const deleteFlight = useCallback(

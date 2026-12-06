@@ -893,6 +893,27 @@ export async function sendStepAddedNotificationRemote(payload: {
   }
 }
 
+export async function sendFlightSavedNotificationRemote(payload: {
+  familyCode: string;
+  tripTitle: string;
+  flightAction: 'added' | 'updated';
+  flightNumber: string;
+  flightRoute?: string;
+  flightDate?: string;
+  flightTime?: string;
+  language: 'fr' | 'en';
+}): Promise<void> {
+  const client = await getSupabaseClient();
+  if (!client) return;
+  try {
+    await client.functions.invoke('notify-invite', {
+      body: { event: 'flight_saved', ...payload },
+    });
+  } catch {
+    // Non-blocking: flight is already saved in trip_sync
+  }
+}
+
 export function subscribeToMyInvites(
   authUser: AuthUser,
   onNewInvite: (familyCode: string) => void

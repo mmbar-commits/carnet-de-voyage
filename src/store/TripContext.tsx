@@ -11,7 +11,10 @@ import {
 import { TRIP_DAYS } from '../data/days';
 import { getDayLabel } from '../i18n/translations';
 import { formatTravelersForAi } from '../utils/compatibility';
-import { getDefaultDayIdForTrip } from '../utils/tripDay';
+import {
+  getDefaultDayIdForTrip,
+  insertStepChronologically,
+} from '../utils/tripDay';
 import {
   buildMonogram,
   buildTripSummary,
@@ -1617,8 +1620,6 @@ export function TripProvider({ children }: { children: ReactNode }) {
   const addStep = useCallback(
     (stepInput: Omit<TripStep, 'id' | 'order'>) => {
       mutate((prev) => {
-        const daySteps = prev.steps.filter((s) => s.dayId === stepInput.dayId);
-        const maxOrder = daySteps.reduce((max, s) => Math.max(max, s.order), 0);
         const newStepId = generateId('step');
         const cleanStepExpenses = (stepInput.expenses ?? []).filter(
           (item) => typeof item.amount === 'number' && !Number.isNaN(item.amount) && item.amount > 0
@@ -1632,7 +1633,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
           expenses: cleanStepExpenses.length > 0 ? cleanStepExpenses : undefined,
           costGbp: computedCost,
           id: newStepId,
-          order: maxOrder + 1,
+          order: 0,
         };
 
         const linkedCategory: ExpenseCategory =
@@ -1682,10 +1683,14 @@ export function TripProvider({ children }: { children: ReactNode }) {
 
         return {
           ...prev,
-          steps: [...prev.steps, newStep],
+          steps: insertStepChronologically(prev.steps, newStep),
           expenses: nextExpenses,
         };
       });
+
+      if (stepInput.dayId && days.some((d) => d.id === stepInput.dayId)) {
+        setSelectedDayId(stepInput.dayId);
+      }
 
       if (authRequired && authUserRef.current && bundleRef.current.code && canEditRef.current) {
         const currentState = bundleRef.current.state;
@@ -1704,7 +1709,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
         });
       }
     },
-    [authRequired, days, lang, mutate]
+    [authRequired, days, lang, mutate, setSelectedDayId]
   );
 
   const updateStep = useCallback(
@@ -1732,7 +1737,12 @@ export function TripProvider({ children }: { children: ReactNode }) {
               ? 'repas'
               : 'activites';
 
-        const nextSteps = prev.steps.map((s) => (s.id === stepId ? updatedStep : s));
+        const scheduleChanged =
+          updatedStep.dayId !== existing.dayId ||
+          updatedStep.timeStart !== existing.timeStart;
+        const nextSteps = scheduleChanged
+          ? insertStepChronologically(prev.steps, updatedStep)
+          : prev.steps.map((s) => (s.id === stepId ? updatedStep : s));
         let nextExpenses: Expense[];
 
         if (cleanStepExpenses.length > 0) {
@@ -1862,14 +1872,12 @@ export function TripProvider({ children }: { children: ReactNode }) {
         const target = prev.steps.find((s) => s.id === stepId);
         if (!target || target.dayId === targetDayId) return prev;
 
-        const targetDaySteps = prev.steps.filter((s) => s.dayId === targetDayId);
-        const maxOrder = targetDaySteps.reduce((max, s) => Math.max(max, s.order), 0);
-
         return {
           ...prev,
-          steps: prev.steps.map((s) =>
-            s.id === stepId ? { ...s, dayId: targetDayId, order: maxOrder + 1 } : s
-          ),
+          steps: insertStepChronologically(prev.steps, {
+            ...target,
+            dayId: targetDayId,
+          }),
           expenses: prev.expenses.map((e) =>
             e.linkedStepId === stepId ? { ...e, dayId: targetDayId } : e
           ),

@@ -55,6 +55,7 @@ export function AiAssistantModal({ onClose }: AiAssistantModalProps) {
     days,
     selectedDayId,
     canEdit,
+    canViewBudget,
     addStep,
     updateStep,
     deleteStep,
@@ -148,48 +149,86 @@ export function AiAssistantModal({ onClose }: AiAssistantModalProps) {
     }
   };
 
-  const buildTripContext = () => ({
-    title: state.meta.title,
-    destination: state.meta.destination,
-    currency: state.currencies.tripCurrency,
-    people: formatTravelersForAi(state.people, state.travelerAges, lang),
-    days: days.map((d) => ({
-      id: d.id,
-      dayNumber: d.dayNumber,
-      dateShort: d.dateShort,
-      weekdayFull: d.weekdayFull,
-      title: d.title,
-    })),
-    steps: state.steps.map((s) => ({
-      id: s.id,
-      dayId: s.dayId,
-      timeStart: s.timeStart,
-      timeEnd: s.timeEnd,
-      kind: s.kind ?? 'activite',
-      title: s.title,
-      location: s.location,
-      bookingStatus: s.bookingStatus,
-      costGbp: s.costGbp,
-      done: s.done,
-    })),
-    flights: (state.flights ?? []).map((f) => ({
-      direction: f.direction,
-      flightNumber: f.flightNumber,
-      airline: f.airline,
-      date: f.date,
-      from: f.from,
-      to: f.to,
-      departure: f.departure,
-      arrival: f.arrival,
-      fromTerminal: f.fromTerminal,
-      toTerminal: f.toTerminal,
-    })),
-    checklist: state.checklist.map((c) => ({
-      id: c.id,
-      label: c.label,
-      checked: c.checked,
-    })),
-  });
+  const buildTripContext = () => {
+    const budgetData = canViewBudget
+      ? (() => {
+          const total =
+            Math.round(
+              state.expenses.reduce((sum, e) => sum + e.amountGbp, 0) * 100
+            ) / 100;
+          const paid =
+            Math.round(
+              state.expenses
+                .filter((e) => e.paid)
+                .reduce((sum, e) => sum + e.amountGbp, 0) * 100
+            ) / 100;
+          return {
+            budgetSummary: {
+              tripCurrency: state.currencies.tripCurrency,
+              homeCurrency: state.currencies.homeCurrency,
+              exchangeRateToHome: state.rates.madPerGbp,
+              totalTripCurrency: total,
+              paidTripCurrency: paid,
+              remainingTripCurrency: Math.round((total - paid) * 100) / 100,
+              expenseCount: state.expenses.length,
+            },
+            expenses: state.expenses.map((e) => ({
+              id: e.id,
+              dayId: e.dayId,
+              title: e.title,
+              category: e.category,
+              amount: e.amountGbp,
+              paid: e.paid,
+              person: e.forAll ? 'Tous' : e.people?.join(', ') || e.person,
+            })),
+          };
+        })()
+      : {};
+
+    return {
+      title: state.meta.title,
+      destination: state.meta.destination,
+      currency: state.currencies.tripCurrency,
+      people: formatTravelersForAi(state.people, state.travelerAges, lang),
+      ...budgetData,
+      days: days.map((d) => ({
+        id: d.id,
+        dayNumber: d.dayNumber,
+        dateShort: d.dateShort,
+        weekdayFull: d.weekdayFull,
+        title: d.title,
+      })),
+      steps: state.steps.map((s) => ({
+        id: s.id,
+        dayId: s.dayId,
+        timeStart: s.timeStart,
+        timeEnd: s.timeEnd,
+        kind: s.kind ?? 'activite',
+        title: s.title,
+        location: s.location,
+        bookingStatus: s.bookingStatus,
+        costGbp: canViewBudget ? s.costGbp : undefined,
+        done: s.done,
+      })),
+      flights: (state.flights ?? []).map((f) => ({
+        direction: f.direction,
+        flightNumber: f.flightNumber,
+        airline: f.airline,
+        date: f.date,
+        from: f.from,
+        to: f.to,
+        departure: f.departure,
+        arrival: f.arrival,
+        fromTerminal: f.fromTerminal,
+        toTerminal: f.toTerminal,
+      })),
+      checklist: state.checklist.map((c) => ({
+        id: c.id,
+        label: c.label,
+        checked: c.checked,
+      })),
+    };
+  };
 
   const sendMessage = async (rawText: string) => {
     const text = rawText.trim();
@@ -478,7 +517,17 @@ export function AiAssistantModal({ onClose }: AiAssistantModalProps) {
                       : 'border border-[#ECE7DE] bg-white font-light text-[#143B2B]'
                 }`}
               >
-                <p className="whitespace-pre-wrap">{turn.text}</p>
+                <p className="whitespace-pre-wrap">
+                  {turn.text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+                    part.startsWith('**') && part.endsWith('**') && part.length > 4 ? (
+                      <strong key={i} className="font-semibold">
+                        {part.slice(2, -2)}
+                      </strong>
+                    ) : (
+                      <span key={i}>{part}</span>
+                    )
+                  )}
+                </p>
               </div>
 
               {turn.actions && turn.actions.length > 0 && (

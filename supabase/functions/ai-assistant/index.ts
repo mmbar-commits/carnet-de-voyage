@@ -191,27 +191,56 @@ ${JSON.stringify(trip)}
 ${historyLines ? `HISTORIQUE RÉCENT:\n${historyLines}\n\n` : ''}DEMANDE DE L'UTILISATEUR:
 ${message}`;
 
-    const model = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite').trim();
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
+    const primaryModel = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite').trim();
+    const candidateModels = Array.from(
+      new Set([primaryModel, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash-lite'])
+    );
 
-    const geminiRes = await fetch(geminiUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemInstruction }] },
-        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        generationConfig: {
-          temperature: 0.25,
-          maxOutputTokens: 2048,
-          responseMimeType: 'application/json',
-        },
-      }),
+    const requestPayload = JSON.stringify({
+      systemInstruction: { parts: [{ text: systemInstruction }] },
+      contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+      generationConfig: {
+        temperature: 0.25,
+        maxOutputTokens: 2048,
+        responseMimeType: 'application/json',
+      },
     });
 
-    if (!geminiRes.ok) {
-      const errText = await geminiRes.text();
+    let geminiRes: Response | null = null;
+    let lastErrStatus = 502;
+    let lastErrText = '';
+
+    for (let i = 0; i < candidateModels.length; i += 1) {
+      const m = candidateModels[i];
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
+      const res = await fetch(geminiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: requestPayload,
+      });
+      if (res.ok) {
+        geminiRes = res;
+        break;
+      }
+      lastErrStatus = res.status;
+      lastErrText = await res.text();
+      if (res.status === 503 || res.status === 429 || res.status === 404) {
+        await new Promise((r) => setTimeout(r, 700));
+        continue;
+      }
+      break;
+    }
+
+    if (!geminiRes) {
       return jsonResponse(
-        { error: `Gemini error (${geminiRes.status}): ${errText.slice(0, 240)}` },
+        {
+          error:
+            lastErrStatus === 503 || lastErrStatus === 429
+              ? lang === 'fr'
+                ? 'Gemini est momentanément surchargé. Réessayez dans quelques secondes.'
+                : 'Gemini is momentarily busy. Please try again in a few seconds.'
+              : `Gemini error (${lastErrStatus}): ${lastErrText.slice(0, 240)}`,
+        },
         502
       );
     }

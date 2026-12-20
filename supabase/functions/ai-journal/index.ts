@@ -208,7 +208,7 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: 'At least one step is required to draft the journal.' }, 400);
   }
 
-  const model = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-2.5-flash').trim();
+  const model = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite').trim();
   const prompt = buildPrompt(body);
 
   try {

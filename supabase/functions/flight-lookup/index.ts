@@ -158,7 +158,8 @@ Respond ONLY with a valid JSON object (no surrounding text, no markdown) with th
 }
 If a detail cannot be reliably found, leave an empty string "". Never fabricate times.`;
 
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
+    const model = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite').trim();
+    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
 
     const geminiRes = await fetch(geminiUrl, {
       method: 'POST',

@@ -1024,3 +1024,153 @@ export async function lookupFlightRemote(payload: {
   return f;
 }
 
+// ---------------------------------------------------------------------------
+// Built-in Gemini Travel Assistant (Supabase Edge Function: ai-assistant)
+// ---------------------------------------------------------------------------
+
+export interface AssistantActionBase {
+  summary: string;
+}
+
+export interface AssistantAddStepAction extends AssistantActionBase {
+  type: 'add_step';
+  dayId: string;
+  kind?: 'activite' | 'repas' | 'transport';
+  transportMode?:
+    | 'avion'
+    | 'train'
+    | 'metro'
+    | 'voiture'
+    | 'taxi'
+    | 'bus'
+    | 'ferry'
+    | 'marche'
+    | 'autre';
+  timeStart: string;
+  timeEnd?: string;
+  title: string;
+  location?: string;
+  transport?: string;
+  description?: string;
+  bookingStatus?: 'a_reserver' | 'reserve' | 'sur_place' | 'entree_libre';
+  costGbp?: number;
+  costNote?: string;
+  minAge?: number;
+}
+
+export interface AssistantUpdateStepAction extends AssistantActionBase {
+  type: 'update_step';
+  stepId: string;
+  dayId?: string;
+  kind?: 'activite' | 'repas' | 'transport';
+  timeStart?: string;
+  timeEnd?: string;
+  title?: string;
+  location?: string;
+  transport?: string;
+  description?: string;
+  bookingStatus?: 'a_reserver' | 'reserve' | 'sur_place' | 'entree_libre';
+  costGbp?: number;
+  done?: boolean;
+}
+
+export interface AssistantDeleteStepAction extends AssistantActionBase {
+  type: 'delete_step';
+  stepId: string;
+}
+
+export interface AssistantAddExpenseAction extends AssistantActionBase {
+  type: 'add_expense';
+  dayId?: string;
+  title: string;
+  category?: 'activites' | 'repas' | 'transports' | 'shopping';
+  amountGbp: number;
+  paid?: boolean;
+  forAll?: boolean;
+  people?: string[];
+  note?: string;
+}
+
+export interface AssistantAddChecklistAction extends AssistantActionBase {
+  type: 'add_checklist';
+  label: string;
+  category?: 'papiers' | 'reservations' | 'bagages' | 'enfants';
+}
+
+export interface AssistantToggleChecklistAction extends AssistantActionBase {
+  type: 'toggle_checklist';
+  itemId: string;
+}
+
+export interface AssistantAddNoteAction extends AssistantActionBase {
+  type: 'add_note';
+  title: string;
+  content: string;
+  mapsQuery?: string;
+}
+
+export type AssistantAction =
+  | AssistantAddStepAction
+  | AssistantUpdateStepAction
+  | AssistantDeleteStepAction
+  | AssistantAddExpenseAction
+  | AssistantAddChecklistAction
+  | AssistantToggleChecklistAction
+  | AssistantAddNoteAction;
+
+export interface AssistantResponse {
+  reply: string;
+  actions: AssistantAction[];
+}
+
+export async function askTripAssistantRemote(payload: {
+  message: string;
+  history: Array<{ role: 'user' | 'assistant'; text: string }>;
+  canEdit: boolean;
+  language: 'fr' | 'en';
+  todayIso: string;
+  selectedDayId: string;
+  trip: Record<string, unknown>;
+}): Promise<AssistantResponse> {
+  const client = await getSupabaseClient();
+  if (!client) {
+    throw new Error(
+      payload.language === 'fr'
+        ? 'Supabase non configuré : assistant indisponible.'
+        : 'Supabase is not configured: assistant unavailable.'
+    );
+  }
+
+  const { data, error } = await client.functions.invoke('ai-assistant', {
+    body: payload,
+  });
+
+  if (error) {
+    let message = error.message || 'Assistant request failed';
+    try {
+      const ctx = (error as { context?: Response }).context;
+      if (ctx && typeof ctx.json === 'function') {
+        const errBody = await ctx.json();
+        if (errBody && typeof errBody.error === 'string') {
+          message = errBody.error;
+        }
+      }
+    } catch {
+      // Keep default error message
+    }
+    throw new Error(message);
+  }
+
+  const parsed = data as Partial<AssistantResponse> | null;
+  return {
+    reply:
+      typeof parsed?.reply === 'string'
+        ? parsed.reply
+        : payload.language === 'fr'
+          ? 'Voici ce que je peux vous proposer.'
+          : 'Here is what I suggest.',
+    actions: Array.isArray(parsed?.actions) ? parsed.actions : [],
+  };
+}
+
+

@@ -1,17 +1,21 @@
+import { useState } from 'react';
 import {
   ChevronDown,
   Cloud,
   CloudOff,
   Eye,
   RefreshCw,
+  Sparkles,
   User,
   UserCheck,
 } from 'lucide-react';
 import { DEFAULT_LONDON_META } from '../data/tripFactory';
 import { UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
+import { AiAssistantModal } from './AiAssistantModal';
 
 export function Header() {
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const {
     state,
     lang,
@@ -85,6 +89,18 @@ export function Header() {
         </button>
 
         <div className="flex shrink-0 items-center gap-0.5">
+          {/* Gemini AI Assistant button */}
+          <button
+            type="button"
+            id="header-ai-assistant-btn"
+            onClick={() => setAssistantOpen(true)}
+            title={lang === 'fr' ? 'Assistant Gemini' : 'Gemini Assistant'}
+            aria-label={lang === 'fr' ? 'Assistant Gemini' : 'Gemini Assistant'}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#B39258]/40 bg-[#F8F3E9] text-[#143B2B] transition hover:border-[#B39258] hover:bg-[#EFE7D6]"
+          >
+            <Sparkles className="h-3.5 w-3.5 stroke-[1.7] text-[#B39258]" />
+          </button>
+
           {/* Account / Role button */}
           <button
             type="button"
@@ -156,6 +172,10 @@ export function Header() {
             )}
           </div>
         </div>
+      )}
+
+      {assistantOpen && (
+        <AiAssistantModal onClose={() => setAssistantOpen(false)} />
       )}
     </header>
   );

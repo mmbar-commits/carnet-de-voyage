@@ -69,16 +69,41 @@ export function AiAssistantModal({ onClose }: AiAssistantModalProps) {
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
+  const [viewportBox, setViewportBox] = useState<{
+    height: number;
+    offsetTop: number;
+    keyboardOpen: boolean;
+  } | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
 
   const speechSupported = Boolean(getSpeechRecognitionCtor());
 
   useEffect(() => {
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    if (!vv) return;
+    const syncViewport = () => {
+      const keyboardOpen = window.innerHeight - vv.height > 120;
+      setViewportBox({
+        height: Math.round(vv.height),
+        offsetTop: Math.round(vv.offsetTop),
+        keyboardOpen,
+      });
+    };
+    syncViewport();
+    vv.addEventListener('resize', syncViewport);
+    vv.addEventListener('scroll', syncViewport);
+    return () => {
+      vv.removeEventListener('resize', syncViewport);
+      vv.removeEventListener('scroll', syncViewport);
+    };
+  }, []);
+
+  useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [turns, busy]);
+  }, [turns, busy, viewportBox?.height]);
 
   useEffect(() => {
     return () => {
@@ -413,9 +438,23 @@ export function AiAssistantModal({ onClose }: AiAssistantModalProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="ai-assistant-title"
-      className="fixed inset-0 z-[75] flex items-end justify-center bg-[#143B2B]/40 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+      style={
+        viewportBox
+          ? {
+              top: `${viewportBox.offsetTop}px`,
+              height: `${viewportBox.height}px`,
+            }
+          : undefined
+      }
+      className="fixed inset-x-0 top-0 bottom-0 z-[75] flex items-end justify-center bg-[#143B2B]/40 p-0 backdrop-blur-xs sm:items-center sm:p-4"
     >
-      <div className="flex h-[88dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-[#E7E2D8] bg-[#FAF8F4] shadow-xl sm:h-[80dvh] sm:rounded-3xl">
+      <div
+        className={`flex w-full max-w-lg flex-col overflow-hidden border border-[#E7E2D8] bg-[#FAF8F4] shadow-xl sm:h-[80dvh] sm:rounded-3xl ${
+          viewportBox?.keyboardOpen
+            ? 'h-full rounded-none border-0'
+            : 'h-[88%] max-h-full rounded-t-3xl'
+        }`}
+      >
         {/* Header */}
         <div className="flex shrink-0 items-center justify-between border-b border-[#E7E2D8] bg-white px-5 pt-4 pb-3">
           <div className="flex min-w-0 items-center gap-2.5">

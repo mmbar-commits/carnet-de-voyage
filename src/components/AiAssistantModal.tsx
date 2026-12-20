@@ -75,9 +75,17 @@ export function AiAssistantModal({ onClose }: AiAssistantModalProps) {
     keyboardOpen: boolean;
   } | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
 
   const speechSupported = Boolean(getSpeechRecognitionCtor());
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
+  }, [input]);
 
   useEffect(() => {
     const vv = typeof window !== 'undefined' ? window.visualViewport : null;
@@ -637,19 +645,26 @@ export function AiAssistantModal({ onClose }: AiAssistantModalProps) {
         {/* Pinned Input Bar */}
         <form
           onSubmit={handleSubmit}
-          className="flex shrink-0 items-center gap-2 border-t border-[#E7E2D8] bg-white px-4 pt-3 pb-[max(0.85rem,env(safe-area-inset-bottom))]"
+          className="flex shrink-0 items-end gap-2 border-t border-[#E7E2D8] bg-white px-4 pt-3 pb-[max(0.85rem,env(safe-area-inset-bottom))]"
         >
-          <input
+          <textarea
+            ref={textareaRef}
             id="ai-assistant-input"
-            type="text"
+            rows={1}
             value={input}
             onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                e.preventDefault();
+                void sendMessage(input);
+              }
+            }}
             placeholder={
               lang === 'fr'
                 ? 'Ex. Ajoute un dîner demain à 19h30...'
                 : 'e.g. Add dinner tomorrow at 19h30...'
             }
-            className="min-w-0 flex-1 rounded-2xl border border-[#ECE7DE] bg-[#FAF8F4] px-3.5 py-2.5 text-[13px] text-[#143B2B] placeholder:text-[#5F7067]/70 focus:border-[#143B2B] focus:outline-none"
+            className="max-h-[132px] min-h-[40px] min-w-0 flex-1 resize-none overflow-y-auto rounded-2xl border border-[#ECE7DE] bg-[#FAF8F4] px-3.5 py-2.5 text-[13px] leading-snug text-[#143B2B] placeholder:text-[#5F7067]/70 focus:border-[#143B2B] focus:outline-none"
           />
 
           {speechSupported && (

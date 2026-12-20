@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Plus, Trash2, X } from 'lucide-react';
 import { formatCurrencyAmount, getCurrencyChipLabel } from '../data/currencies';
 import {
@@ -322,7 +323,7 @@ export function StepModal({
     onClose();
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -862,6 +863,7 @@ export function StepModal({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

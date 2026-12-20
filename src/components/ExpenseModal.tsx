@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Trash2, X } from 'lucide-react';
 import { getCurrencyChipLabel } from '../data/currencies';
 import { getCategoryLabel, getDayLabel, UI_TEXT } from '../i18n/translations';
@@ -97,7 +98,7 @@ export function ExpenseModal({
     onClose();
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -342,6 +343,7 @@ export function ExpenseModal({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

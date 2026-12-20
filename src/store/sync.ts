@@ -1109,10 +1109,33 @@ export interface AssistantAddNoteAction extends AssistantActionBase {
   mapsQuery?: string;
 }
 
+export interface AssistantAddFlightAction extends AssistantActionBase {
+  type: 'add_flight';
+  direction?: 'outbound' | 'inbound' | 'other';
+  flightNumber: string;
+  airline?: string;
+  date?: string;
+  from?: string;
+  to?: string;
+  departure?: string;
+  arrival?: string;
+  fromTerminal?: string;
+  toTerminal?: string;
+  gateNote?: string;
+  baggageNote?: string;
+}
+
+export interface AssistantAttachment {
+  name: string;
+  mimeType: string;
+  data: string; // base64 without data: prefix
+}
+
 export type AssistantAction =
   | AssistantAddStepAction
   | AssistantUpdateStepAction
   | AssistantDeleteStepAction
+  | AssistantAddFlightAction
   | AssistantAddExpenseAction
   | AssistantAddChecklistAction
   | AssistantToggleChecklistAction
@@ -1126,6 +1149,7 @@ export interface AssistantResponse {
 export async function askTripAssistantRemote(payload: {
   message: string;
   history: Array<{ role: 'user' | 'assistant'; text: string }>;
+  attachments?: AssistantAttachment[];
   canEdit: boolean;
   language: 'fr' | 'en';
   todayIso: string;

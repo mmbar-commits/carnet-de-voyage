@@ -1,16 +1,22 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
+  FileText,
   Loader2,
   Mic,
   MicOff,
+  Paperclip,
   RotateCcw,
   Send,
   Sparkles,
   X,
 } from 'lucide-react';
-import { askTripAssistantRemote, type AssistantAction } from '../store/sync';
+import {
+  askTripAssistantRemote,
+  type AssistantAction,
+  type AssistantAttachment,
+} from '../store/sync';
 import { useTrip } from '../store/TripContext';
 import { formatTravelersForAi } from '../utils/compatibility';
 import { getTodayIsoInTimezone } from '../utils/tripDay';
@@ -19,13 +25,75 @@ interface AiAssistantModalProps {
   onClose: () => void;
 }
 
+interface PendingAttachment extends AssistantAttachment {
+  id: string;
+  previewUrl?: string;
+}
+
 interface ChatTurn {
   id: string;
   role: 'user' | 'assistant';
   text: string;
+  attachments?: Array<{ name: string; mimeType: string; previewUrl?: string }>;
   actions?: AssistantAction[];
   status?: 'pending' | 'applied' | 'dismissed';
   error?: boolean;
+}
+
+const MAX_ATTACHMENTS = 3;
+const MAX_PDF_BYTES = 4.5 * 1024 * 1024;
+
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const base64 = result.includes(',') ? result.split(',')[1] : result;
+      resolve(base64);
+    };
+    reader.onerror = () => reject(new Error('Failed to read file'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function compressImageFile(file: File): Promise<{ data: string; mimeType: string; previewUrl: string }> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxDim = 1600;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const scale = maxDim / Math.max(width, height);
+          width = Math.round(width * scale);
+          height = Math.round(height * scale);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          URL.revokeObjectURL(url);
+          reject(new Error('Canvas unavailable'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        const base64 = dataUrl.split(',')[1] ?? '';
+        URL.revokeObjectURL(url);
+        resolve({ data: base64, mimeType: 'image/jpeg', previewUrl: dataUrl });
+      } catch (e) {
+        URL.revokeObjectURL(url);
+        reject(e);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Invalid image'));
+    };
+    img.src = url;
+  });
 }
 
 interface BrowserSpeechRecognition {
@@ -59,6 +127,7 @@ export function AiAssistantModal({ onClose }: AiAssistantModalProps) {
     addStep,
     updateStep,
     deleteStep,
+    addFlight,
     addExpense,
     addChecklistItem,
     toggleChecklistItem,
@@ -67,6 +136,8 @@ export function AiAssistantModal({ onClose }: AiAssistantModalProps) {
 
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [input, setInput] = useState('');
+  const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
+  const [attachError, setAttachError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const [viewportBox, setViewportBox] = useState<{
@@ -76,6 +147,7 @@ export function AiAssistantModal({ onClose }: AiAssistantModalProps) {
   } | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
 
   const speechSupported = Boolean(getSpeechRecognitionCtor());
@@ -263,14 +335,115 @@ export function AiAssistantModal({ onClose }: AiAssistantModalProps) {
     };
   };
 
+  const handleFilesSelected = async (e: ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+    setAttachError(null);
+
+    const remaining = MAX_ATTACHMENTS - pendingAttachments.length;
+    if (remaining <= 0) {
+      setAttachError(
+        lang === 'fr'
+          ? `Maximum ${MAX_ATTACHMENTS} fichiers par message.`
+          : `Maximum ${MAX_ATTACHMENTS} files per message.`
+      );
+      e.target.value = '';
+      return;
+    }
+
+    const picked = Array.from(fileList).slice(0, remaining);
+    const added: PendingAttachment[] = [];
+
+    for (const file of picked) {
+      const mime = file.type.toLowerCase();
+      if (mime === 'application/pdf') {
+        if (file.size > MAX_PDF_BYTES) {
+          setAttachError(
+            lang === 'fr'
+              ? `Le PDF « ${file.name} » dépasse 4,5 Mo.`
+              : `PDF "${file.name}" exceeds 4.5 MB.`
+          );
+          continue;
+        }
+        try {
+          const data = await readFileAsBase64(file);
+          added.push({
+            id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            name: file.name,
+            mimeType: 'application/pdf',
+            data,
+          });
+        } catch {
+          setAttachError(
+            lang === 'fr'
+              ? `Impossible de lire « ${file.name} ».`
+              : `Could not read "${file.name}".`
+          );
+        }
+      } else if (mime.startsWith('image/')) {
+        try {
+          const compressed = await compressImageFile(file);
+          added.push({
+            id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            name: file.name,
+            mimeType: compressed.mimeType,
+            data: compressed.data,
+            previewUrl: compressed.previewUrl,
+          });
+        } catch {
+          setAttachError(
+            lang === 'fr'
+              ? `Impossible de charger l’image « ${file.name} ».`
+              : `Could not load image "${file.name}".`
+          );
+        }
+      } else {
+        setAttachError(
+          lang === 'fr'
+            ? 'Format non pris en charge (images ou PDF uniquement).'
+            : 'Unsupported format (images or PDF only).'
+        );
+      }
+    }
+
+    if (added.length > 0) {
+      setPendingAttachments((prev) => [...prev, ...added].slice(0, MAX_ATTACHMENTS));
+    }
+    e.target.value = '';
+  };
+
+  const removePendingAttachment = (id: string) => {
+    setPendingAttachments((prev) => prev.filter((a) => a.id !== id));
+    setAttachError(null);
+  };
+
   const sendMessage = async (rawText: string) => {
     const text = rawText.trim();
-    if (!text || busy) return;
+    const filesToSend = [...pendingAttachments];
+    if ((!text && filesToSend.length === 0) || busy) return;
+
+    const displayUserText =
+      text ||
+      (lang === 'fr'
+        ? filesToSend.length > 1
+          ? `Analyser ces ${filesToSend.length} documents de réservation`
+          : 'Analyser ce document de réservation'
+        : filesToSend.length > 1
+          ? `Analyze these ${filesToSend.length} booking documents`
+          : 'Analyze this booking document');
 
     const userTurn: ChatTurn = {
       id: `u-${Date.now()}`,
       role: 'user',
-      text,
+      text: displayUserText,
+      attachments:
+        filesToSend.length > 0
+          ? filesToSend.map((f) => ({
+              name: f.name,
+              mimeType: f.mimeType,
+              previewUrl: f.previewUrl,
+            }))
+          : undefined,
     };
 
     const historyPayload = turns.slice(-6).map((t) => ({
@@ -280,12 +453,22 @@ export function AiAssistantModal({ onClose }: AiAssistantModalProps) {
 
     setTurns((prev) => [...prev, userTurn]);
     setInput('');
+    setPendingAttachments([]);
+    setAttachError(null);
     setBusy(true);
 
     try {
       const res = await askTripAssistantRemote({
         message: text,
         history: historyPayload,
+        attachments:
+          filesToSend.length > 0
+            ? filesToSend.map((f) => ({
+                name: f.name,
+                mimeType: f.mimeType,
+                data: f.data,
+              }))
+            : undefined,
         canEdit,
         language: lang,
         todayIso: getTodayIsoInTimezone(state.meta.timezone),
@@ -377,6 +560,24 @@ export function AiAssistantModal({ onClose }: AiAssistantModalProps) {
         }
         case 'delete_step': {
           if (action.stepId) deleteStep(action.stepId);
+          break;
+        }
+        case 'add_flight': {
+          if (!action.flightNumber?.trim()) break;
+          addFlight({
+            direction: action.direction ?? 'outbound',
+            flightNumber: action.flightNumber.trim(),
+            airline: action.airline?.trim() || undefined,
+            date: action.date?.trim() || state.meta.startDate || '',
+            from: action.from?.trim() || '—',
+            to: action.to?.trim() || '—',
+            departure: action.departure?.trim() || '--:--',
+            arrival: action.arrival?.trim() || '--:--',
+            fromTerminal: action.fromTerminal?.trim() || undefined,
+            toTerminal: action.toTerminal?.trim() || undefined,
+            gateNote: action.gateNote?.trim() || undefined,
+            baggageNote: action.baggageNote?.trim() || undefined,
+          });
           break;
         }
         case 'add_expense': {
@@ -525,8 +726,8 @@ export function AiAssistantModal({ onClose }: AiAssistantModalProps) {
                 <p className="mt-1">
                   {canEdit
                     ? lang === 'fr'
-                      ? 'Demandez-moi d’ajouter ou modifier une étape, d’enregistrer une dépense ou de consulter votre programme. Chaque modification vous est proposée à valider en 1 clic.'
-                      : 'Ask me to add or edit steps, log expenses, or check your schedule. Every edit is shown for 1-tap confirmation.'
+                      ? 'Demandez-moi d’ajouter ou modifier une étape, joignez une capture ou un PDF de réservation (📎), ou consultez votre programme et budget.'
+                      : 'Ask me to add or edit steps, attach a booking screenshot or PDF (📎), or check your schedule and budget.'
                     : lang === 'fr'
                       ? 'Posez-moi vos questions sur le programme, les vols, les réservations ou le budget.'
                       : 'Ask me anything about the itinerary, flights, bookings, or schedule.'}
@@ -564,6 +765,29 @@ export function AiAssistantModal({ onClose }: AiAssistantModalProps) {
                       : 'border border-[#ECE7DE] bg-white font-light text-[#143B2B]'
                 }`}
               >
+                {turn.attachments && turn.attachments.length > 0 && (
+                  <div className="mb-2 flex flex-wrap gap-1.5">
+                    {turn.attachments.map((att, idx) =>
+                      att.previewUrl ? (
+                        <img
+                          key={idx}
+                          src={att.previewUrl}
+                          alt={att.name}
+                          className="h-14 w-14 rounded-lg border border-white/25 object-cover"
+                        />
+                      ) : (
+                        <span
+                          key={idx}
+                          className="inline-flex max-w-[180px] items-center gap-1.5 rounded-lg bg-white/15 px-2.5 py-1 text-[11px] font-normal text-[#FAF8F4]"
+                        >
+                          <FileText className="h-3.5 w-3.5 shrink-0 text-[#D7BD8A]" />
+                          <span className="truncate">{att.name}</span>
+                        </span>
+                      )
+                    )}
+                  </div>
+                )}
+
                 <p className="whitespace-pre-wrap">
                   {turn.text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
                     part.startsWith('**') && part.endsWith('**') && part.length > 4 ? (
@@ -637,65 +861,131 @@ export function AiAssistantModal({ onClose }: AiAssistantModalProps) {
           {busy && (
             <div className="flex items-center gap-2 text-[12px] font-light text-[#5F7067]">
               <Loader2 className="h-3.5 w-3.5 animate-spin text-[#B39258]" />
-              <span>{lang === 'fr' ? 'Gemini réfléchit...' : 'Gemini is thinking...'}</span>
+              <span>{lang === 'fr' ? 'Gemini analyse...' : 'Gemini is analyzing...'}</span>
             </div>
           )}
         </div>
 
         {/* Pinned Input Bar */}
-        <form
-          onSubmit={handleSubmit}
-          className="flex shrink-0 items-end gap-2 border-t border-[#E7E2D8] bg-white px-4 pt-3 pb-[max(0.85rem,env(safe-area-inset-bottom))]"
-        >
-          <textarea
-            ref={textareaRef}
-            id="ai-assistant-input"
-            rows={1}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-                e.preventDefault();
-                void sendMessage(input);
-              }
-            }}
-            placeholder={
-              lang === 'fr'
-                ? 'Ex. Ajoute un dîner demain à 19h30...'
-                : 'e.g. Add dinner tomorrow at 19h30...'
-            }
-            className="max-h-[132px] min-h-[40px] min-w-0 flex-1 resize-none overflow-y-auto rounded-2xl border border-[#ECE7DE] bg-[#FAF8F4] px-3.5 py-2.5 text-[13px] leading-snug text-[#143B2B] placeholder:text-[#5F7067]/70 focus:border-[#143B2B] focus:outline-none"
-          />
-
-          {speechSupported && (
-            <button
-              type="button"
-              onClick={toggleVoice}
-              aria-label={lang === 'fr' ? 'Dictée vocale' : 'Voice input'}
-              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border transition ${
-                listening
-                  ? 'border-[#7C2D36] bg-[#FDF3F4] text-[#7C2D36]'
-                  : 'border-[#ECE7DE] bg-[#FAF8F4] text-[#143B2B]'
-              }`}
-            >
-              {listening ? (
-                <MicOff className="h-4 w-4 stroke-[1.7]" />
-              ) : (
-                <Mic className="h-4 w-4 stroke-[1.7]" />
-              )}
-            </button>
+        <div className="shrink-0 border-t border-[#E7E2D8] bg-white px-4 pt-2.5 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
+          {attachError && (
+            <p className="mb-2 rounded-xl bg-[#FDF3F4] px-3 py-1.5 text-[11.5px] text-[#7C2D36]">
+              {attachError}
+            </p>
           )}
 
-          <button
-            id="ai-assistant-send-btn"
-            type="submit"
-            disabled={busy || !input.trim()}
-            aria-label={lang === 'fr' ? 'Envoyer' : 'Send'}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#143B2B] text-[#FAF8F4] transition hover:bg-[#1E543E] disabled:opacity-40"
-          >
-            <Send className="h-4 w-4 stroke-[1.7]" />
-          </button>
-        </form>
+          {pendingAttachments.length > 0 && (
+            <div className="mb-2 flex flex-wrap gap-2">
+              {pendingAttachments.map((att) => (
+                <div
+                  key={att.id}
+                  className="relative flex items-center gap-1.5 rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] py-1 pr-2 pl-1.5 text-[11.5px] text-[#143B2B]"
+                >
+                  {att.previewUrl ? (
+                    <img
+                      src={att.previewUrl}
+                      alt={att.name}
+                      className="h-7 w-7 rounded-lg object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#F8F3E9] text-[#B39258]">
+                      <FileText className="h-4 w-4 stroke-[1.6]" />
+                    </span>
+                  )}
+                  <span className="max-w-[120px] truncate font-normal">{att.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => removePendingAttachment(att.id)}
+                    aria-label="Remove attachment"
+                    className="ml-0.5 rounded-full p-0.5 text-[#5F7067] hover:bg-white hover:text-[#7C2D36]"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="flex items-end gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*,application/pdf"
+              multiple
+              onChange={(e) => void handleFilesSelected(e)}
+              className="hidden"
+            />
+
+            <button
+              type="button"
+              id="ai-assistant-attach-btn"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={busy || pendingAttachments.length >= MAX_ATTACHMENTS}
+              title={
+                lang === 'fr'
+                  ? 'Joindre une image ou un PDF de réservation'
+                  : 'Attach booking image or PDF'
+              }
+              aria-label={
+                lang === 'fr'
+                  ? 'Joindre une image ou un PDF'
+                  : 'Attach image or PDF'
+              }
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#ECE7DE] bg-[#FAF8F4] text-[#143B2B] transition hover:border-[#B39258] disabled:opacity-40"
+            >
+              <Paperclip className="h-4 w-4 stroke-[1.7]" />
+            </button>
+
+            <textarea
+              ref={textareaRef}
+              id="ai-assistant-input"
+              rows={1}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                  e.preventDefault();
+                  void sendMessage(input);
+                }
+              }}
+              placeholder={
+                lang === 'fr'
+                  ? 'Message ou réservation (image / PDF)...'
+                  : 'Message or booking (image / PDF)...'
+              }
+              className="max-h-[132px] min-h-[40px] min-w-0 flex-1 resize-none overflow-y-auto rounded-2xl border border-[#ECE7DE] bg-[#FAF8F4] px-3.5 py-2.5 text-[13px] leading-snug text-[#143B2B] placeholder:text-[#5F7067]/70 focus:border-[#143B2B] focus:outline-none"
+            />
+
+            {speechSupported && (
+              <button
+                type="button"
+                onClick={toggleVoice}
+                aria-label={lang === 'fr' ? 'Dictée vocale' : 'Voice input'}
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border transition ${
+                  listening
+                    ? 'border-[#7C2D36] bg-[#FDF3F4] text-[#7C2D36]'
+                    : 'border-[#ECE7DE] bg-[#FAF8F4] text-[#143B2B]'
+                }`}
+              >
+                {listening ? (
+                  <MicOff className="h-4 w-4 stroke-[1.7]" />
+                ) : (
+                  <Mic className="h-4 w-4 stroke-[1.7]" />
+                )}
+              </button>
+            )}
+
+            <button
+              id="ai-assistant-send-btn"
+              type="submit"
+              disabled={busy || (!input.trim() && pendingAttachments.length === 0)}
+              aria-label={lang === 'fr' ? 'Envoyer' : 'Send'}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#143B2B] text-[#FAF8F4] transition hover:bg-[#1E543E] disabled:opacity-40"
+            >
+              <Send className="h-4 w-4 stroke-[1.7]" />
+            </button>
+          </form>
+        </div>
       </div>
     </div>,
     document.body

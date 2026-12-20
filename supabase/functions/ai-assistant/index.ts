@@ -16,9 +16,16 @@ interface AssistantHistoryItem {
   text: string;
 }
 
+interface AssistantAttachment {
+  name?: string;
+  mimeType: string;
+  data: string; // base64 without data: prefix
+}
+
 interface AssistantRequest {
   message?: string;
   history?: AssistantHistoryItem[];
+  attachments?: AssistantAttachment[];
   canEdit?: boolean;
   language?: 'fr' | 'en';
   todayIso?: string;
@@ -117,12 +124,45 @@ Deno.serve(async (req: Request) => {
     }
 
     const body = (await req.json()) as AssistantRequest;
-    const message = (body.message ?? '').trim();
-    if (!message) {
-      return jsonResponse({ error: 'message is required' }, 400);
+    const lang = body.language === 'en' ? 'en' : 'fr';
+
+    const ALLOWED_MIMES = new Set([
+      'application/pdf',
+      'image/jpeg',
+      'image/jpg',
+      'image/png',
+      'image/webp',
+      'image/gif',
+    ]);
+
+    const rawAttachments = Array.isArray(body.attachments) ? body.attachments : [];
+    const attachments: AssistantAttachment[] = [];
+    for (const att of rawAttachments.slice(0, 3)) {
+      if (!att || typeof att.mimeType !== 'string' || typeof att.data !== 'string') continue;
+      const mime = att.mimeType.toLowerCase() === 'image/jpg' ? 'image/jpeg' : att.mimeType.toLowerCase();
+      if (!ALLOWED_MIMES.has(mime)) continue;
+      const cleanData = att.data.replace(/^data:[^;]+;base64,/, '').trim();
+      if (!cleanData || cleanData.length > 7_000_000) continue; // ~5 MB raw
+      attachments.push({
+        name: typeof att.name === 'string' ? att.name.slice(0, 120) : undefined,
+        mimeType: mime,
+        data: cleanData,
+      });
     }
 
-    const lang = body.language === 'en' ? 'en' : 'fr';
+    const rawMessage = (body.message ?? '').trim();
+    const message =
+      rawMessage ||
+      (attachments.length > 0
+        ? lang === 'fr'
+          ? 'Analyse ce(s) document(s) de réservation et propose les étapes ou mises à jour correspondantes pour le voyage.'
+          : 'Analyze the attached booking document(s) and propose the corresponding trip steps or updates.'
+        : '');
+
+    if (!message) {
+      return jsonResponse({ error: 'message or attachments required' }, 400);
+    }
+
     const canEdit = Boolean(body.canEdit);
     const todayIso = body.todayIso || new Date().toISOString().slice(0, 10);
     const selectedDayId = body.selectedDayId || '';
@@ -136,19 +176,23 @@ Deno.serve(async (req: Request) => {
     const systemInstruction =
       lang === 'fr'
         ? `Tu es l'assistant de voyage intégré dans l'application "Carnet de Voyage".
-Tu aides la famille à consulter son programme et (si canEdit=true) à proposer des modifications concrètes sur le voyage.
+Tu aides la famille à consulter son programme, analyser des justificatifs de réservation (PDF ou images) et (si canEdit=true) proposer des modifications concrètes sur le voyage.
 Réponds TOUJOURS en français, de manière concise, chaleureuse et précise.
 
 RÈGLES IMPORTANTES :
 - Aujourd'hui nous sommes le ${todayIso}. Le jour actuellement ouvert à l'écran est "${selectedDayId}".
 - Si canEdit est false, tu es en mode LECTURE SEULE : réponds uniquement aux questions et retourne TOUJOURS "actions": []. Si l'utilisateur demande une modification, explique gentiment qu'il est en lecture seule.
-- Si canEdit est true et que l'utilisateur demande d'ajouter, modifier, déplacer ou supprimer une étape, d'ajouter une dépense, une note pratique ou un élément de check-list, retourne les actions structurées correspondantes dans "actions".
+- Si l'utilisateur joint une image ou un PDF de réservation (activité, musée, restaurant, train, vol, spectacle...) :
+  * Extrais le titre, la date exacte (YYYY-MM-DD), l'horaire de début/fin (HHhMM), le lieu/adresse, le n° de réservation (à mettre dans description ou costNote), et le prix total si mentionné.
+  * Mets bookingStatus à "reserve".
+  * Si une étape correspondante existe DÉJÀ ce jour-là dans le Planning (ex. déjà planifiée "a_reserver"), propose "update_step" avec son stepId exact pour la passer en "reserve" et compléter horaires/prix/référence au lieu de créer un doublon.
+  * Sinon, propose "add_step" (ou "add_flight" s'il s'agit d'un billet d'avion avec n° de vol, aéroports et horaires).
 - Utilise EXACTEMENT les "dayId" (YYYY-MM-DD) et "stepId" / "itemId" présents dans le contexte du voyage. Ne jamais inventer un stepId inexistant.
 - Pour les horaires ("timeStart", "timeEnd"), utilise le format "HHhMM" (ex. "19h30", "09h00").
 - Pour "kind", utilise uniquement : "activite", "repas", ou "transport".
 - Pour "bookingStatus", utilise uniquement : "a_reserver", "reserve", "sur_place", ou "entree_libre".
 - Pour "category" d'une dépense, utilise uniquement : "activites", "repas", "transports", ou "shopping".
-- Chaque action DOIT contenir un champ "summary" court et clair en français (ex. "Ajouter « Dîner Dishoom » · J4 (25 déc.) à 19h30 · 90 £").
+- Chaque action DOIT contenir un champ "summary" court et clair en français (ex. "Ajouter « British Museum (Réservé) » · J2 (23 déc.) à 10h00 · Réf. BM123").
 
 FORMAT JSON STRICT À RETOURNER :
 {
@@ -158,6 +202,7 @@ FORMAT JSON STRICT À RETOURNER :
     // { "type": "add_step", "summary": "...", "dayId": "YYYY-MM-DD", "kind": "activite|repas|transport", "transportMode": "avion|train|metro|voiture|taxi|bus|ferry|marche|autre", "timeStart": "19h30", "timeEnd": "21h00", "title": "...", "location": "...", "transport": "...", "description": "...", "bookingStatus": "a_reserver|reserve|sur_place|entree_libre", "costGbp": 90, "costNote": "...", "minAge": 6 }
     // { "type": "update_step", "summary": "...", "stepId": "step-...", "dayId": "YYYY-MM-DD", "timeStart": "...", "timeEnd": "...", "title": "...", "location": "...", "description": "...", "bookingStatus": "...", "costGbp": 50, "done": true, "kind": "..." }
     // { "type": "delete_step", "summary": "...", "stepId": "step-..." }
+    // { "type": "add_flight", "summary": "...", "direction": "outbound|inbound|other", "flightNumber": "AF1597", "airline": "Air France", "date": "YYYY-MM-DD", "from": "Casablanca (CMN)", "to": "Paris (CDG)", "departure": "13h05", "arrival": "16h20", "fromTerminal": "T1", "toTerminal": "2E", "gateNote": "...", "baggageNote": "..." }
     // { "type": "add_expense", "summary": "...", "dayId": "YYYY-MM-DD ou global", "title": "...", "category": "activites|repas|transports|shopping", "amountGbp": 45, "paid": false, "forAll": true, "people": ["Aya"], "note": "..." }
     // { "type": "add_checklist", "summary": "...", "label": "...", "category": "papiers|reservations|bagages|enfants" }
     // { "type": "toggle_checklist", "summary": "...", "itemId": "chk-..." }
@@ -165,13 +210,17 @@ FORMAT JSON STRICT À RETOURNER :
   ]
 }`
         : `You are the built-in travel assistant for the "Carnet de Voyage" app.
-You help travellers check their itinerary and (if canEdit=true) propose concrete trip updates.
+You help travellers check their itinerary, parse booking confirmations (PDFs or screenshots/images), and (if canEdit=true) propose concrete trip updates.
 ALWAYS reply in concise, warm English.
 
 RULES:
 - Today is ${todayIso}. The currently open day on screen is "${selectedDayId}".
 - If canEdit is false, you are in READ-ONLY mode: only answer questions and ALWAYS return "actions": []. If asked to edit, politely explain they have read-only access.
-- If canEdit is true and the user asks to add, edit, move, or delete a step, add an expense, practical note, or checklist item, return the matching structured items in "actions".
+- If the user attaches a booking PDF or image (activity, museum, restaurant, train, flight, show...):
+  * Extract title, exact date (YYYY-MM-DD), start/end time (HHhMM), location/address, booking reference (in description or costNote), and total price if shown.
+  * Set bookingStatus to "reserve".
+  * If a matching step ALREADY exists on that day, propose "update_step" with its exact stepId to mark it "reserve" and update details instead of duplicating it.
+  * Otherwise propose "add_step" (or "add_flight" for flight tickets).
 - Use EXACT "dayId" (YYYY-MM-DD) and "stepId" / "itemId" values from the trip context. Never invent an ID.
 - Format times as "HHhMM" (e.g. "19h30", "09h00").
 - "kind": "activite" | "repas" | "transport".
@@ -188,7 +237,7 @@ STRICT JSON FORMAT:
     const userPrompt = `CONTEXTE DU VOYAGE (canEdit=${canEdit}):
 ${JSON.stringify(trip)}
 
-${historyLines ? `HISTORIQUE RÉCENT:\n${historyLines}\n\n` : ''}DEMANDE DE L'UTILISATEUR:
+${historyLines ? `HISTORIQUE RÉCENT:\n${historyLines}\n\n` : ''}${attachments.length > 0 ? `PIÈCES JOINTES (${attachments.length}): ${attachments.map((a) => a.name || a.mimeType).join(', ')}\n\n` : ''}DEMANDE DE L'UTILISATEUR:
 ${message}`;
 
     const primaryModel = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite').trim();
@@ -196,9 +245,18 @@ ${message}`;
       new Set([primaryModel, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash-lite'])
     );
 
+    const userParts: Array<
+      { text: string } | { inlineData: { mimeType: string; data: string } }
+    > = [
+      { text: userPrompt },
+      ...attachments.map((att) => ({
+        inlineData: { mimeType: att.mimeType, data: att.data },
+      })),
+    ];
+
     const requestPayload = JSON.stringify({
       systemInstruction: { parts: [{ text: systemInstruction }] },
-      contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+      contents: [{ role: 'user', parts: userParts }],
       generationConfig: {
         temperature: 0.25,
         maxOutputTokens: 2048,

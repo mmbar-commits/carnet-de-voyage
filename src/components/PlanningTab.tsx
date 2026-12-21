@@ -1,12 +1,27 @@
 import { useMemo, useState } from 'react';
-import { AlertCircle, BookOpen, Plus } from 'lucide-react';
-import { getDayLabel, UI_TEXT } from '../i18n/translations';
+import {
+  AlertCircle,
+  BookOpen,
+  CalendarDays,
+  Check,
+  ChevronRight,
+  List,
+  Plus,
+  UtensilsCrossed,
+} from 'lucide-react';
+import { formatCurrencyAmount } from '../data/currencies';
+import { isValidTransportMode } from '../data/transports';
+import { getBookingLabel, getDayLabel, UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
-import type { TripStep } from '../types/trip';
+import type { TransportMode, TripStep } from '../types/trip';
+import { getTodayIsoInTimezone } from '../utils/tripDay';
 import { DaySelector } from './DaySelector';
 import { StepCard } from './StepCard';
 import { StepModal } from './StepModal';
+import { TransportModeIcon } from './TransportModeIcon';
 import { WeatherStrip } from './WeatherBadge';
+
+type PlanningViewMode = 'day' | 'overview';
 
 export function PlanningTab() {
   const {
@@ -14,6 +29,7 @@ export function PlanningTab() {
     state,
     days,
     selectedDayId,
+    setSelectedDayId,
     setActiveTab,
     canEdit,
     weatherByDay,
@@ -26,13 +42,19 @@ export function PlanningTab() {
     moveStepToDay,
   } = useTrip();
 
+  const [viewMode, setViewMode] = useState<PlanningViewMode>('day');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingStep, setEditingStep] = useState<TripStep | undefined>(undefined);
 
   const t = UI_TEXT[lang];
+  const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
   const day = days.find((d) => d.id === selectedDayId) ?? days[0];
   const dayLbl = getDayLabel(day, lang);
   const dayWeather = weatherByDay[day.id];
+  const todayIso = useMemo(
+    () => getTodayIsoInTimezone(state.meta.timezone),
+    [state.meta.timezone]
+  );
 
   const daySteps = useMemo(
     () =>
@@ -42,117 +64,317 @@ export function PlanningTab() {
     [state.steps, day.id]
   );
 
+  const stepsByDay = useMemo(() => {
+    const map = new Map<string, TripStep[]>();
+    for (const d of days) {
+      map.set(d.id, []);
+    }
+    for (const s of state.steps) {
+      const list = map.get(s.dayId);
+      if (list) list.push(s);
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => a.order - b.order);
+    }
+    return map;
+  }, [days, state.steps]);
+
   const doneCount = daySteps.filter((s) => s.done).length;
 
-  return (
-    <section id="tab-panel-planning" className="space-y-5">
-      <DaySelector />
+  const openDayInDetail = (dayId: string) => {
+    setSelectedDayId(dayId);
+    setViewMode('day');
+  };
 
-      <div className="pt-1">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-normal uppercase tracking-[0.16em] text-[#B39258]">
-            {t.dayPrefix} {day.dayNumber} · {day.neighborhood}
-          </span>
+  return (
+    <section id="tab-panel-planning" className="space-y-4">
+      {/* Compact view switcher: Par jour / Tout le voyage */}
+      <div className="pt-2">
+        <div className="grid grid-cols-2 gap-1 rounded-2xl border border-[#ECE7DE] bg-white p-1">
           <button
             type="button"
-            onClick={() => setActiveTab('carnet')}
-            className="inline-flex items-center gap-1 text-[12px] font-normal text-[#5F7067] transition hover:text-[#143B2B]"
+            id="planning-view-day"
+            onClick={() => setViewMode('day')}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-[12px] transition ${
+              viewMode === 'day'
+                ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
+                : 'font-light text-[#5F7067] hover:text-[#143B2B]'
+            }`}
           >
-            <BookOpen className="h-3.5 w-3.5 stroke-[1.5] text-[#B39258]" />
-            <span>{t.nav.carnet}</span>
+            <CalendarDays className="h-3.5 w-3.5 stroke-[1.6]" />
+            <span>{lang === 'fr' ? 'Par jour' : 'By day'}</span>
+          </button>
+          <button
+            type="button"
+            id="planning-view-overview"
+            onClick={() => setViewMode('overview')}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-[12px] transition ${
+              viewMode === 'overview'
+                ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
+                : 'font-light text-[#5F7067] hover:text-[#143B2B]'
+            }`}
+          >
+            <List className="h-3.5 w-3.5 stroke-[1.6]" />
+            <span>
+              {lang === 'fr' ? 'Tout le voyage' : 'Full trip'} ({state.steps.length})
+            </span>
           </button>
         </div>
+      </div>
 
-        <h2 className="font-editorial mt-1.5 text-[30px] font-normal leading-tight text-[#143B2B]">
-          {dayLbl.dateLong}
-        </h2>
-        <p className="mt-1 text-[13.5px] font-light text-[#5F7067]">{day.title}</p>
-
-        {dayWeather && (
-          <WeatherStrip weather={dayWeather} lang={lang} surface="white" className="mt-3" />
-        )}
-
-        {daySteps.length > 0 && (
-          <div className="mt-3.5 flex items-center gap-3">
-            <div className="h-[3px] flex-1 overflow-hidden rounded-full bg-[#ECE7DE]">
-              <div
-                className="h-full rounded-full bg-[#143B2B] transition-all duration-300"
-                style={{
-                  width: `${Math.round((doneCount / daySteps.length) * 100)}%`,
-                }}
-              />
-            </div>
-            <span className="text-[11px] font-light tabular-nums text-[#5F7067]">
-              {doneCount}/{daySteps.length}
+      {viewMode === 'overview' ? (
+        <div id="planning-full-overview" className="space-y-3.5">
+          <div className="flex items-baseline justify-between gap-2 px-0.5">
+            <h2 className="font-editorial text-[26px] font-normal leading-tight text-[#143B2B]">
+              {lang === 'fr' ? 'Vue d’ensemble' : 'Trip overview'}
+            </h2>
+            <span className="text-[11.5px] font-light text-[#5F7067]">
+              {days.length} {lang === 'fr' ? 'jours' : 'days'} · {state.steps.length}{' '}
+              {lang === 'fr' ? 'étapes' : 'steps'}
             </span>
           </div>
-        )}
-      </div>
 
-      {day.criticalBanner && (
-        <div
-          id={`critical-banner-${day.id}`}
-          role="note"
-          className="rounded-2xl border border-[#7C2D36]/20 bg-[#FCF5F5] px-4 py-3.5 text-[#7C2D36]"
-        >
-          <div className="flex items-start gap-2.5">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 stroke-[1.6]" />
-            <div className="space-y-1">
-              <p className="text-[12.5px] font-medium">
-                {day.criticalBanner.title}
-              </p>
-              <p className="text-[12.5px] font-light leading-relaxed text-[#7C2D36]/85">
-                {day.criticalBanner.message}
-              </p>
-            </div>
-          </div>
+          {days.map((d) => {
+            const dl = getDayLabel(d, lang);
+            const items = stepsByDay.get(d.id) ?? [];
+            const isToday = d.id === todayIso;
+            return (
+              <article
+                key={d.id}
+                id={`overview-day-${d.id}`}
+                className="ivy-card overflow-hidden rounded-2xl"
+              >
+                <button
+                  type="button"
+                  onClick={() => openDayInDetail(d.id)}
+                  className="flex w-full items-center justify-between gap-2 border-b border-[#F2EDE4] bg-[#FAF8F4]/70 px-3.5 py-2.5 text-left transition hover:bg-[#F5F1E8]"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8F7038]">
+                        {lang === 'fr' ? 'J' : 'D'}
+                        {d.dayNumber} · {dl.weekdayShort} {dl.dateShort}
+                      </span>
+                      {isToday && (
+                        <span className="rounded-full bg-[#143B2B] px-2 py-0.5 text-[9.5px] font-medium text-[#FAF8F4]">
+                          {lang === 'fr' ? 'Aujourd’hui' : 'Today'}
+                        </span>
+                      )}
+                    </div>
+                    {d.title && (
+                      <p className="truncate text-[12px] font-light text-[#5F7067]">
+                        {d.title}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1 text-[11px] font-light tabular-nums text-[#5F7067]">
+                    <span>{items.length}</span>
+                    <ChevronRight className="h-3.5 w-3.5 text-[#B39258]" />
+                  </div>
+                </button>
+
+                {items.length === 0 ? (
+                  <p className="px-3.5 py-2.5 text-[12px] font-light italic text-[#5F7067]/80">
+                    {t.freeDayTitle}
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-[#F2EDE4]">
+                    {items.map((step) => {
+                      const isMeal = step.kind === 'repas';
+                      const isTransport = step.kind === 'transport';
+                      const transportMode: TransportMode = isValidTransportMode(
+                        step.transportMode
+                      )
+                        ? step.transportMode
+                        : 'autre';
+
+                      return (
+                        <li key={step.id}>
+                          <button
+                            type="button"
+                            onClick={() => openDayInDetail(d.id)}
+                            className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left transition hover:bg-[#FAF8F4]"
+                          >
+                            <span className="w-11 shrink-0 text-[11.5px] font-medium tabular-nums text-[#8F7038]">
+                              {step.timeStart}
+                            </span>
+
+                            <span className="flex h-5 w-5 shrink-0 items-center justify-center">
+                              {step.done ? (
+                                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#143B2B] text-[#FAF8F4]">
+                                  <Check className="h-2.5 w-2.5 stroke-[2.4]" />
+                                </span>
+                              ) : isMeal ? (
+                                <UtensilsCrossed className="h-3.5 w-3.5 stroke-[1.6] text-[#B39258]" />
+                              ) : isTransport ? (
+                                <TransportModeIcon
+                                  mode={transportMode}
+                                  className="h-3.5 w-3.5 stroke-[1.6] text-[#3D594B]"
+                                />
+                              ) : (
+                                <span className="h-1.5 w-1.5 rounded-full bg-[#143B2B]/60" />
+                              )}
+                            </span>
+
+                            <div className="min-w-0 flex-1">
+                              <p
+                                className={`truncate text-[13px] font-normal leading-snug text-[#143B2B] ${
+                                  step.done ? 'line-through opacity-55' : ''
+                                }`}
+                              >
+                                {step.title}
+                              </p>
+                              {step.location &&
+                                step.location.toLowerCase() !==
+                                  state.meta.destination.toLowerCase() && (
+                                  <p className="truncate text-[11px] font-light text-[#5F7067]">
+                                    {step.location}
+                                  </p>
+                                )}
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              {step.bookingStatus === 'a_reserver' && (
+                                <span className="rounded-full bg-[#F8F3E9] px-2 py-0.5 text-[10px] font-normal text-[#83662F]">
+                                  {getBookingLabel('a_reserver', lang)}
+                                </span>
+                              )}
+                              {step.bookingStatus === 'reserve' && (
+                                <span className="rounded-full bg-[#EEF5F1] px-2 py-0.5 text-[10px] font-normal text-[#143B2B]">
+                                  {getBookingLabel('reserve', lang)}
+                                </span>
+                              )}
+                              {typeof step.costGbp === 'number' && step.costGbp > 0 && (
+                                <span className="text-[11px] font-normal tabular-nums text-[#5F7067]">
+                                  {formatCurrencyAmount(
+                                    step.costGbp,
+                                    state.currencies.tripCurrency,
+                                    locale
+                                  )}
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </article>
+            );
+          })}
         </div>
-      )}
+      ) : (
+        <>
+          <DaySelector />
 
-      <div className="space-y-3.5">
-        {daySteps.length === 0 ? (
-          <div className="ivy-card rounded-2xl px-5 py-8 text-center">
-            <p className="font-editorial text-[22px] font-normal text-[#143B2B]">
-              {t.freeDayTitle}
-            </p>
-            <p className="mt-1 text-[13px] font-light text-[#5F7067]">
-              {t.freeDayDesc}
-            </p>
+          <div className="pt-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-normal uppercase tracking-[0.16em] text-[#B39258]">
+                {t.dayPrefix} {day.dayNumber} · {day.neighborhood}
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveTab('carnet')}
+                className="inline-flex items-center gap-1 text-[12px] font-normal text-[#5F7067] transition hover:text-[#143B2B]"
+              >
+                <BookOpen className="h-3.5 w-3.5 stroke-[1.5] text-[#B39258]" />
+                <span>{t.nav.carnet}</span>
+              </button>
+            </div>
+
+            <h2 className="font-editorial mt-1.5 text-[30px] font-normal leading-tight text-[#143B2B]">
+              {dayLbl.dateLong}
+            </h2>
+            <p className="mt-1 text-[13.5px] font-light text-[#5F7067]">{day.title}</p>
+
+            {dayWeather && (
+              <WeatherStrip weather={dayWeather} lang={lang} surface="white" className="mt-3" />
+            )}
+
+            {daySteps.length > 0 && (
+              <div className="mt-3.5 flex items-center gap-3">
+                <div className="h-[3px] flex-1 overflow-hidden rounded-full bg-[#ECE7DE]">
+                  <div
+                    className="h-full rounded-full bg-[#143B2B] transition-all duration-300"
+                    style={{
+                      width: `${Math.round((doneCount / daySteps.length) * 100)}%`,
+                    }}
+                  />
+                </div>
+                <span className="text-[11px] font-light tabular-nums text-[#5F7067]">
+                  {doneCount}/{daySteps.length}
+                </span>
+              </div>
+            )}
           </div>
-        ) : (
-          daySteps.map((step, idx) => (
-            <StepCard
-              key={step.id}
-              step={step}
-              index={idx}
-              total={daySteps.length}
-              onToggleDone={() => toggleStepDone(step.id)}
-              onCycleBooking={() => cycleStepBookingStatus(step.id)}
-              onEdit={() => {
-                setEditingStep(step);
+
+          {day.criticalBanner && (
+            <div
+              id={`critical-banner-${day.id}`}
+              role="note"
+              className="rounded-2xl border border-[#7C2D36]/20 bg-[#FCF5F5] px-4 py-3.5 text-[#7C2D36]"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 stroke-[1.6]" />
+                <div className="space-y-1">
+                  <p className="text-[12.5px] font-medium">
+                    {day.criticalBanner.title}
+                  </p>
+                  <p className="text-[12.5px] font-light leading-relaxed text-[#7C2D36]/85">
+                    {day.criticalBanner.message}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-3.5">
+            {daySteps.length === 0 ? (
+              <div className="ivy-card rounded-2xl px-5 py-8 text-center">
+                <p className="font-editorial text-[22px] font-normal text-[#143B2B]">
+                  {t.freeDayTitle}
+                </p>
+                <p className="mt-1 text-[13px] font-light text-[#5F7067]">
+                  {t.freeDayDesc}
+                </p>
+              </div>
+            ) : (
+              daySteps.map((step, idx) => (
+                <StepCard
+                  key={step.id}
+                  step={step}
+                  index={idx}
+                  total={daySteps.length}
+                  onToggleDone={() => toggleStepDone(step.id)}
+                  onCycleBooking={() => cycleStepBookingStatus(step.id)}
+                  onEdit={() => {
+                    setEditingStep(step);
+                    setModalOpen(true);
+                  }}
+                  onMoveUp={() => moveStepOrder(step.id, 'up')}
+                  onMoveDown={() => moveStepOrder(step.id, 'down')}
+                  onMoveToDay={(targetDayId) => moveStepToDay(step.id, targetDayId)}
+                />
+              ))
+            )}
+          </div>
+
+          {canEdit && (
+            <button
+              type="button"
+              id="add-step-btn"
+              onClick={() => {
+                setEditingStep(undefined);
                 setModalOpen(true);
               }}
-              onMoveUp={() => moveStepOrder(step.id, 'up')}
-              onMoveDown={() => moveStepOrder(step.id, 'down')}
-              onMoveToDay={(targetDayId) => moveStepToDay(step.id, targetDayId)}
-            />
-          ))
-        )}
-      </div>
-
-      {canEdit && (
-        <button
-          type="button"
-          id="add-step-btn"
-          onClick={() => {
-            setEditingStep(undefined);
-            setModalOpen(true);
-          }}
-          className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-[#D8CEBC] bg-white/60 py-3.5 text-[13px] font-normal text-[#143B2B] transition hover:border-[#B39258] hover:bg-white"
-        >
-          <Plus className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
-          <span>{t.addStep}</span>
-        </button>
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-[#D8CEBC] bg-white/60 py-3.5 text-[13px] font-normal text-[#143B2B] transition hover:border-[#B39258] hover:bg-white"
+            >
+              <Plus className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
+              <span>{t.addStep}</span>
+            </button>
+          )}
+        </>
       )}
 
       {canEdit && modalOpen && (

@@ -264,6 +264,16 @@ export interface TripFlight {
   statusUrl?: string;
 }
 
+export interface TripTodoItem {
+  id: string;
+  kind: 'activite' | 'repas';
+  title: string;
+  location?: string;
+  note?: string;
+  estimatedCost?: number;
+  createdAt: string;
+}
+
 export interface TripSummary {
   id: string;
   title: string;
@@ -293,5 +303,6 @@ export interface TripState {
   paymentMethods: string[];
   practicalNotes: PracticalNote[];
   flights?: TripFlight[];
+  todos?: TripTodoItem[];
   hideBudgetForViewers?: boolean;
 }

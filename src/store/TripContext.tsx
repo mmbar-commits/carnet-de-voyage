@@ -47,6 +47,7 @@ import type {
   TripState,
   TripStep,
   TripSummary,
+  TripTodoItem,
 } from '../types/trip';
 import {
   clearUserCachedTrips,
@@ -274,6 +275,10 @@ interface TripContextValue {
   addFlight: (flight: Omit<TripFlight, 'id'>) => void;
   updateFlight: (id: string, patch: Partial<Omit<TripFlight, 'id'>>) => void;
   deleteFlight: (id: string) => void;
+  addTodoItem: (item: Omit<TripTodoItem, 'id' | 'createdAt'>) => void;
+  updateTodoItem: (id: string, patch: Partial<Omit<TripTodoItem, 'id' | 'createdAt'>>) => void;
+  deleteTodoItem: (id: string) => void;
+  scheduleTodoItem: (todoId: string, dayId: string, timeStart: string) => void;
 
   // Infos & Sync
   toggleChecklistItem: (itemId: string) => void;
@@ -2386,6 +2391,96 @@ export function TripProvider({ children }: { children: ReactNode }) {
     [mutate]
   );
 
+  const addTodoItem = useCallback(
+    (item: Omit<TripTodoItem, 'id' | 'createdAt'>) => {
+      const title = item.title.trim();
+      if (!title) return;
+      mutate((prev) => ({
+        ...prev,
+        todos: [
+          {
+            id: generateId('todo'),
+            kind: item.kind,
+            title,
+            location: item.location?.trim() || undefined,
+            note: item.note?.trim() || undefined,
+            estimatedCost:
+              typeof item.estimatedCost === 'number' &&
+              !Number.isNaN(item.estimatedCost) &&
+              item.estimatedCost >= 0
+                ? Math.round(item.estimatedCost * 100) / 100
+                : undefined,
+            createdAt: new Date().toISOString(),
+          },
+          ...(prev.todos ?? []),
+        ],
+      }));
+    },
+    [mutate]
+  );
+
+  const updateTodoItem = useCallback(
+    (id: string, patch: Partial<Omit<TripTodoItem, 'id' | 'createdAt'>>) => {
+      mutate((prev) => ({
+        ...prev,
+        todos: (prev.todos ?? []).map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                ...patch,
+                title: patch.title !== undefined ? patch.title.trim() || item.title : item.title,
+                location:
+                  patch.location !== undefined
+                    ? patch.location.trim() || undefined
+                    : item.location,
+                note: patch.note !== undefined ? patch.note.trim() || undefined : item.note,
+              }
+            : item
+        ),
+      }));
+    },
+    [mutate]
+  );
+
+  const deleteTodoItem = useCallback(
+    (id: string) => {
+      mutate((prev) => ({
+        ...prev,
+        todos: (prev.todos ?? []).filter((item) => item.id !== id),
+      }));
+    },
+    [mutate]
+  );
+
+  const scheduleTodoItem = useCallback(
+    (todoId: string, dayId: string, timeStart: string) => {
+      const todo = (bundleRef.current.state.todos ?? []).find((t) => t.id === todoId);
+      if (!todo || !dayId) return;
+
+      addStep({
+        dayId,
+        kind: todo.kind,
+        timeStart: timeStart.trim() || (todo.kind === 'repas' ? '12h30' : '14h30'),
+        title: todo.title,
+        location: todo.location || bundleRef.current.state.meta.destination,
+        description: todo.note || '',
+        ayaRating: 'Adapté',
+        ayaNote: '',
+        adamRating: 'Adapté',
+        adamNote: '',
+        bookingStatus: 'sur_place',
+        done: false,
+        costGbp: todo.estimatedCost,
+      });
+
+      mutate((prev) => ({
+        ...prev,
+        todos: (prev.todos ?? []).filter((item) => item.id !== todoId),
+      }));
+    },
+    [addStep, mutate]
+  );
+
   const toggleChecklistItem = useCallback(
     (itemId: string) => {
       mutate((prev) => ({
@@ -2777,6 +2872,10 @@ export function TripProvider({ children }: { children: ReactNode }) {
       addFlight,
       updateFlight,
       deleteFlight,
+      addTodoItem,
+      updateTodoItem,
+      deleteTodoItem,
+      scheduleTodoItem,
       toggleChecklistItem,
       addChecklistItem,
       deleteChecklistItem,
@@ -2870,6 +2969,10 @@ export function TripProvider({ children }: { children: ReactNode }) {
       addFlight,
       updateFlight,
       deleteFlight,
+      addTodoItem,
+      updateTodoItem,
+      deleteTodoItem,
+      scheduleTodoItem,
       toggleChecklistItem,
       addChecklistItem,
       deleteChecklistItem,

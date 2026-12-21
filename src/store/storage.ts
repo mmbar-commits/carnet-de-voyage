@@ -24,6 +24,7 @@ import type {
   TripState,
   TripStep,
   TripSummary,
+  TripTodoItem,
 } from '../types/trip';
 
 export const STATE_VERSION = 6;
@@ -378,6 +379,18 @@ export function migrateTripState(
       ? DEFAULT_LONDON_FLIGHTS.map((f) => ({ ...f }))
       : [];
 
+  const rawTodos = (parsed as Partial<TripState>).todos;
+  const todos: TripTodoItem[] = Array.isArray(rawTodos)
+    ? rawTodos.filter(
+        (item): item is TripTodoItem =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof item.id === 'string' &&
+          typeof item.title === 'string' &&
+          (item.kind === 'activite' || item.kind === 'repas')
+      )
+    : [];
+
   return {
     ...(isLondon ? createDefaultState() : {}),
     ...parsed,
@@ -398,6 +411,7 @@ export function migrateTripState(
     paymentMethods,
     practicalNotes,
     flights,
+    todos,
     currencies,
     rates: {
       madPerGbp:

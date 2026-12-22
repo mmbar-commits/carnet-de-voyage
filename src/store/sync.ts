@@ -914,6 +914,28 @@ export async function sendFlightSavedNotificationRemote(payload: {
   }
 }
 
+export async function sendTripUpdatedNotificationRemote(payload: {
+  familyCode: string;
+  tripTitle: string;
+  changeSummary: string;
+  sectionLabel?: string;
+  tab?: 'planning' | 'carnet' | 'activites' | 'budget' | 'infos';
+  dayId?: string;
+  excludeViewers?: boolean;
+  tagKey?: string;
+  language: 'fr' | 'en';
+}): Promise<void> {
+  const client = await getSupabaseClient();
+  if (!client) return;
+  try {
+    await client.functions.invoke('notify-invite', {
+      body: { event: 'trip_updated', ...payload },
+    });
+  } catch {
+    // Non-blocking: change is already saved in trip_sync
+  }
+}
+
 export function subscribeToMyInvites(
   authUser: AuthUser,
   onNewInvite: (familyCode: string) => void

@@ -13,7 +13,7 @@ const CORS_HEADERS: Record<string, string> = {
 };
 
 interface NotifyBody {
-  event?: 'invite' | 'step_added' | 'flight_saved';
+  event?: 'invite' | 'step_added' | 'flight_saved' | 'trip_updated';
   familyCode?: string;
   tripTitle?: string;
   // For "invite"
@@ -30,6 +30,12 @@ interface NotifyBody {
   flightRoute?: string;
   flightDate?: string;
   flightTime?: string;
+  // For "trip_updated"
+  changeSummary?: string;
+  sectionLabel?: string;
+  tab?: 'planning' | 'carnet' | 'activites' | 'budget' | 'infos';
+  excludeViewers?: boolean;
+  tagKey?: string;
   language?: 'fr' | 'en';
 }
 
@@ -43,6 +49,25 @@ interface PushSubRow {
 interface MemberRow {
   email: string;
   user_id: string | null;
+  role?: 'admin' | 'editor' | 'viewer' | null;
+}
+
+function formatActorName(user: {
+  email?: string | null;
+  user_metadata?: Record<string, unknown>;
+}): string {
+  const meta = user.user_metadata ?? {};
+  const rawName =
+    (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
+    (typeof meta.name === 'string' && meta.name.trim()) ||
+    (typeof meta.display_name === 'string' && meta.display_name.trim()) ||
+    '';
+  if (rawName) return rawName;
+
+  const prefix = (user.email || '').trim().split('@')[0] || '';
+  if (!prefix) return 'Un proche';
+  const firstPart = prefix.split(/[._-]+/)[0] || prefix;
+  return firstPart.charAt(0).toUpperCase() + firstPart.slice(1);
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -94,6 +119,58 @@ async function dispatchPushBatch(
   return { sent, total: rows.length, pruned: expiredIds.length };
 }
 
+async function getOtherMemberSubscriptions(
+  adminClient: ReturnType<typeof createClient>,
+  familyCode: string,
+  callerId: string,
+  callerEmail: string,
+  excludeViewers = false
+): Promise<{ rows: PushSubRow[]; reason?: string; error?: string }> {
+  const { data: membersData, error: membersErr } = await adminClient
+    .from('trip_members')
+    .select('email, user_id, role')
+    .eq('family_code', familyCode);
+
+  if (membersErr) {
+    return { rows: [], error: membersErr.message };
+  }
+
+  const recipientEmails = Array.from(
+    new Set(
+      ((membersData ?? []) as MemberRow[])
+        .filter((m) => {
+          const mEmail = (m.email || '').trim().toLowerCase();
+          if (!mEmail) return false;
+          if (m.user_id && m.user_id === callerId) return false;
+          if (callerEmail && mEmail === callerEmail) return false;
+          if (excludeViewers && m.role === 'viewer') return false;
+          return true;
+        })
+        .map((m) => m.email.trim().toLowerCase())
+    )
+  );
+
+  if (recipientEmails.length === 0) {
+    return { rows: [], reason: 'no_other_members' };
+  }
+
+  const { data: subs, error: subsErr } = await adminClient
+    .from('push_subscriptions')
+    .select('id, endpoint, p256dh, auth')
+    .in('email', recipientEmails);
+
+  if (subsErr) {
+    return { rows: [], error: subsErr.message };
+  }
+
+  const rows = (subs ?? []) as PushSubRow[];
+  if (rows.length === 0) {
+    return { rows: [], reason: 'no_subscriptions' };
+  }
+
+  return { rows };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { status: 200, headers: CORS_HEADERS });
@@ -128,7 +205,12 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: 'Invalid JSON payload' }, 400);
   }
 
-  const eventType = body.event === 'step_added' ? 'step_added' : 'invite';
+  const eventType =
+    body.event === 'step_added' ||
+    body.event === 'flight_saved' ||
+    body.event === 'trip_updated'
+      ? body.event
+      : 'invite';
   const familyCode = (body.familyCode ?? '').trim().toUpperCase();
   const tripTitle = (body.tripTitle ?? '').trim() || familyCode;
   const lang = body.language === 'en' ? 'en' : 'fr';
@@ -150,8 +232,9 @@ Deno.serve(async (req: Request) => {
   webpush.setVapidDetails(vapidSubject, vapidPublic, vapidPrivate);
 
   const adminClient = createClient(supabaseUrl, serviceRoleKey);
+  const callerId = userData.user.id;
   const callerEmail = (userData.user.email || '').trim().toLowerCase();
-  const actorName = callerEmail.split('@')[0] || 'Un proche';
+  const actorName = formatActorName(userData.user);
 
   // -------------------------------------------------------------------------
   // Case 1: New step added to Planning -> notify all other trip members
@@ -166,7 +249,6 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'stepTitle is required' }, 400);
     }
 
-    // Verify caller is an admin or editor of this trip
     const { data: isEditor, error: editorErr } = await userClient.rpc('is_trip_editor', {
       p_code: familyCode,
     });
@@ -174,46 +256,15 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'Only trip editors can send step notifications' }, 403);
     }
 
-    // Find all OTHER members of this trip
-    const { data: membersData, error: membersErr } = await adminClient
-      .from('trip_members')
-      .select('email, user_id')
-      .eq('family_code', familyCode);
-
-    if (membersErr) {
-      return jsonResponse({ error: membersErr.message }, 500);
-    }
-
-    const recipientEmails = Array.from(
-      new Set(
-        ((membersData ?? []) as MemberRow[])
-          .filter((m) => {
-            const mEmail = (m.email || '').trim().toLowerCase();
-            if (!mEmail) return false;
-            if (m.user_id && m.user_id === userData.user.id) return false;
-            if (callerEmail && mEmail === callerEmail) return false;
-            return true;
-          })
-          .map((m) => m.email.trim().toLowerCase())
-      )
+    const target = await getOtherMemberSubscriptions(
+      adminClient,
+      familyCode,
+      callerId,
+      callerEmail
     );
-
-    if (recipientEmails.length === 0) {
-      return jsonResponse({ sent: 0, reason: 'no_other_members' }, 200);
-    }
-
-    const { data: subs, error: subsErr } = await adminClient
-      .from('push_subscriptions')
-      .select('id, endpoint, p256dh, auth')
-      .in('email', recipientEmails);
-
-    if (subsErr) {
-      return jsonResponse({ error: subsErr.message }, 500);
-    }
-
-    const rows = (subs ?? []) as PushSubRow[];
-    if (rows.length === 0) {
-      return jsonResponse({ sent: 0, reason: 'no_subscriptions' }, 200);
+    if (target.error) return jsonResponse({ error: target.error }, 500);
+    if (target.rows.length === 0) {
+      return jsonResponse({ sent: 0, reason: target.reason ?? 'no_subscriptions' }, 200);
     }
 
     const title = dayLabel ? `${tripTitle} · ${dayLabel}` : tripTitle;
@@ -231,17 +282,17 @@ Deno.serve(async (req: Request) => {
       title,
       body: message,
       url: appUrl,
-      tag: `step-${familyCode}-${dayId || 'day'}`,
+      tag: `step-${familyCode}-${dayId || 'day'}-${Date.now()}`,
     });
 
-    const stats = await dispatchPushBatch(adminClient, rows, payload);
+    const stats = await dispatchPushBatch(adminClient, target.rows, payload);
     return jsonResponse(stats, 200);
   }
 
   // -------------------------------------------------------------------------
   // Case 1b: Flight added or updated -> notify all other trip members
   // -------------------------------------------------------------------------
-  if (event === 'flight_saved') {
+  if (eventType === 'flight_saved') {
     const flightNumber = (body.flightNumber ?? '').trim().toUpperCase();
     const flightRoute = (body.flightRoute ?? '').trim();
     const flightDate = (body.flightDate ?? '').trim();
@@ -259,43 +310,15 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'Only trip editors/admins can send flight notifications' }, 403);
     }
 
-    const { data: members, error: membersErr } = await adminClient
-      .from('trip_members')
-      .select('email, user_id')
-      .eq('family_code', familyCode);
-
-    if (membersErr) {
-      return jsonResponse({ error: membersErr.message }, 500);
-    }
-
-    const recipientEmails = Array.from(
-      new Set(
-        ((members ?? []) as MemberRow[])
-          .filter(
-            (m) =>
-              m.user_id !== callerId &&
-              m.email.toLowerCase() !== callerEmail
-          )
-          .map((m) => m.email.toLowerCase())
-      )
+    const target = await getOtherMemberSubscriptions(
+      adminClient,
+      familyCode,
+      callerId,
+      callerEmail
     );
-
-    if (recipientEmails.length === 0) {
-      return jsonResponse({ sent: 0, reason: 'no_other_members' }, 200);
-    }
-
-    const { data: subs, error: subsErr } = await adminClient
-      .from('push_subscriptions')
-      .select('id, endpoint, p256dh, auth')
-      .in('email', recipientEmails);
-
-    if (subsErr) {
-      return jsonResponse({ error: subsErr.message }, 500);
-    }
-
-    const rows = (subs ?? []) as PushSubRow[];
-    if (rows.length === 0) {
-      return jsonResponse({ sent: 0, reason: 'no_subscriptions' }, 200);
+    if (target.error) return jsonResponse({ error: target.error }, 500);
+    if (target.rows.length === 0) {
+      return jsonResponse({ sent: 0, reason: target.reason ?? 'no_subscriptions' }, 200);
     }
 
     const details = [flightDate, flightTime, flightRoute].filter(Boolean).join(' · ');
@@ -316,10 +339,63 @@ Deno.serve(async (req: Request) => {
       title,
       body: message,
       url: appUrl,
-      tag: `flight-${familyCode}-${flightNumber}`,
+      tag: `flight-${familyCode}-${flightNumber}-${Date.now()}`,
     });
 
-    const stats = await dispatchPushBatch(adminClient, rows, payload);
+    const stats = await dispatchPushBatch(adminClient, target.rows, payload);
+    return jsonResponse(stats, 200);
+  }
+
+  // -------------------------------------------------------------------------
+  // Case 1c: General trip modification by editor/admin -> notify authorized members
+  // -------------------------------------------------------------------------
+  if (eventType === 'trip_updated') {
+    const changeSummary = (body.changeSummary ?? '').trim();
+    const sectionLabel = (body.sectionLabel ?? '').trim();
+    const tab = body.tab;
+    const dayId = (body.dayId ?? '').trim();
+    const excludeViewers = Boolean(body.excludeViewers);
+    const tagKey = (body.tagKey ?? '').trim();
+
+    if (!changeSummary) {
+      return jsonResponse({ error: 'changeSummary is required' }, 400);
+    }
+
+    const { data: isEditor, error: editorErr } = await userClient.rpc('is_trip_editor', {
+      p_code: familyCode,
+    });
+    if (editorErr || !isEditor) {
+      return jsonResponse({ error: 'Only trip editors/admins can send update notifications' }, 403);
+    }
+
+    const target = await getOtherMemberSubscriptions(
+      adminClient,
+      familyCode,
+      callerId,
+      callerEmail,
+      excludeViewers
+    );
+    if (target.error) return jsonResponse({ error: target.error }, 500);
+    if (target.rows.length === 0) {
+      return jsonResponse({ sent: 0, reason: target.reason ?? 'no_subscriptions' }, 200);
+    }
+
+    const title = sectionLabel ? `${tripTitle} · ${sectionLabel}` : tripTitle;
+    const message = `${actorName} ${changeSummary}`;
+
+    const params = new URLSearchParams({ trip: familyCode });
+    if (tab) params.set('tab', tab);
+    if (dayId) params.set('day', dayId);
+    const appUrl = `https://mmbar-commits.github.io/carnet-de-voyage/?${params.toString()}`;
+
+    const payload = JSON.stringify({
+      title,
+      body: message,
+      url: appUrl,
+      tag: tagKey ? `update-${familyCode}-${tagKey}` : `update-${familyCode}-${Date.now()}`,
+    });
+
+    const stats = await dispatchPushBatch(adminClient, target.rows, payload);
     return jsonResponse(stats, 200);
   }
 

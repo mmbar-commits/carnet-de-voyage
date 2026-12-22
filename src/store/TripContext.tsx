@@ -8,8 +8,9 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { formatCurrencyAmount } from '../data/currencies';
 import { TRIP_DAYS } from '../data/days';
-import { getDayLabel } from '../i18n/translations';
+import { getBookingLabel, getDayLabel } from '../i18n/translations';
 import { formatTravelersForAi } from '../utils/compatibility';
 import {
   getDefaultDayIdForTrip,
@@ -93,6 +94,7 @@ import {
   sendInviteNotificationRemote,
   sendPasswordResetEmail,
   sendStepAddedNotificationRemote,
+  sendTripUpdatedNotificationRemote,
   signInWithGoogleOAuth,
   signInWithMagicLink,
   signInWithPassword,
@@ -1322,6 +1324,67 @@ export function TripProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const notifyDebounceTimersRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    return () => {
+      for (const timerId of Object.values(notifyDebounceTimersRef.current)) {
+        window.clearTimeout(timerId);
+      }
+      notifyDebounceTimersRef.current = {};
+    };
+  }, []);
+
+  const notifyTripChange = useCallback(
+    (opts: {
+      changeSummaryFr: string;
+      changeSummaryEn?: string;
+      sectionLabel?: string;
+      tab?: TabId;
+      dayId?: string;
+      isBudgetChange?: boolean;
+      tagKey?: string;
+      debounceMs?: number;
+    }) => {
+      if (!authRequired || !authUserRef.current || !bundleRef.current.code || !canEditRef.current) {
+        return;
+      }
+      const code = bundleRef.current.code;
+      const currentState = bundleRef.current.state;
+      const tripTitle = currentState.meta.title || code;
+      const changeSummary =
+        lang === 'en' && opts.changeSummaryEn ? opts.changeSummaryEn : opts.changeSummaryFr;
+      const excludeViewers = Boolean(opts.isBudgetChange && currentState.hideBudgetForViewers);
+
+      const dispatch = () => {
+        void sendTripUpdatedNotificationRemote({
+          familyCode: code,
+          tripTitle,
+          changeSummary,
+          sectionLabel: opts.sectionLabel,
+          tab: opts.tab,
+          dayId: opts.dayId,
+          excludeViewers,
+          tagKey: opts.tagKey,
+          language: lang,
+        });
+      };
+
+      if (opts.debounceMs && opts.debounceMs > 0) {
+        const key = opts.tagKey || opts.tab || 'default';
+        const existingTimer = notifyDebounceTimersRef.current[key];
+        if (existingTimer) window.clearTimeout(existingTimer);
+        notifyDebounceTimersRef.current[key] = window.setTimeout(() => {
+          delete notifyDebounceTimersRef.current[key];
+          dispatch();
+        }, opts.debounceMs);
+      } else {
+        dispatch();
+      }
+    },
+    [authRequired, lang]
+  );
+
   const createNewTrip = useCallback(
     async (
       input: CreateBlankTripInput
@@ -1424,6 +1487,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
 
   const updateTripMeta = useCallback(
     (patch: Partial<TripMeta>) => {
+      const nextTitle = patch.title ?? bundleRef.current.state.meta.title;
       mutate((prev) => {
         const nextDestination = patch.destination ?? prev.meta.destination;
         const monogramPatch =
@@ -1446,8 +1510,14 @@ export function TripProvider({ children }: { children: ReactNode }) {
           },
         };
       });
+      notifyTripChange({
+        changeSummaryFr: `a modifié les informations du voyage (« ${nextTitle} »)`,
+        changeSummaryEn: `updated trip details ("${nextTitle}")`,
+        sectionLabel: 'Infos',
+        tab: 'infos',
+      });
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const setHideBudgetForViewers = useCallback(
@@ -1589,37 +1659,77 @@ export function TripProvider({ children }: { children: ReactNode }) {
 
   const toggleStepDone = useCallback(
     (stepId: string) => {
+      const existing = bundleRef.current.state.steps.find((s) => s.id === stepId);
       mutate((prev) => ({
         ...prev,
         steps: prev.steps.map((s) => (s.id === stepId ? { ...s, done: !s.done } : s)),
       }));
+      if (existing) {
+        const nextDone = !existing.done;
+        notifyTripChange({
+          changeSummaryFr: nextDone
+            ? `a marqué « ${existing.title} » comme fait`
+            : `a marqué « ${existing.title} » comme à faire`,
+          changeSummaryEn: nextDone
+            ? `marked "${existing.title}" as done`
+            : `marked "${existing.title}" as not done`,
+          sectionLabel: 'Planning',
+          tab: 'planning',
+          dayId: existing.dayId,
+        });
+      }
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const cycleStepBookingStatus = useCallback(
     (stepId: string) => {
+      const existing = bundleRef.current.state.steps.find((s) => s.id === stepId);
+      let nextStatus: BookingStatus | null = null;
+      if (existing) {
+        const idx = BOOKING_CYCLE.indexOf(existing.bookingStatus);
+        nextStatus = BOOKING_CYCLE[(idx + 1) % BOOKING_CYCLE.length];
+      }
       mutate((prev) => ({
         ...prev,
         steps: prev.steps.map((s) => {
           if (s.id !== stepId) return s;
           const idx = BOOKING_CYCLE.indexOf(s.bookingStatus);
-          const nextStatus = BOOKING_CYCLE[(idx + 1) % BOOKING_CYCLE.length];
-          return { ...s, bookingStatus: nextStatus };
+          const next = BOOKING_CYCLE[(idx + 1) % BOOKING_CYCLE.length];
+          return { ...s, bookingStatus: next };
         }),
       }));
+      if (existing && nextStatus) {
+        notifyTripChange({
+          changeSummaryFr: `a changé la réservation de « ${existing.title} » (${getBookingLabel(nextStatus, 'fr')})`,
+          changeSummaryEn: `changed booking for "${existing.title}" (${getBookingLabel(nextStatus, 'en')})`,
+          sectionLabel: 'Planning',
+          tab: 'planning',
+          dayId: existing.dayId,
+        });
+      }
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const setStepBookingStatus = useCallback(
     (stepId: string, status: BookingStatus) => {
+      const existing = bundleRef.current.state.steps.find((s) => s.id === stepId);
       mutate((prev) => ({
         ...prev,
         steps: prev.steps.map((s) => (s.id === stepId ? { ...s, bookingStatus: status } : s)),
       }));
+      if (existing && existing.bookingStatus !== status) {
+        notifyTripChange({
+          changeSummaryFr: `a changé la réservation de « ${existing.title} » (${getBookingLabel(status, 'fr')})`,
+          changeSummaryEn: `changed booking for "${existing.title}" (${getBookingLabel(status, 'en')})`,
+          sectionLabel: 'Planning',
+          tab: 'planning',
+          dayId: existing.dayId,
+        });
+      }
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const addStep = useCallback(
@@ -1824,23 +1934,44 @@ export function TripProvider({ children }: { children: ReactNode }) {
           expenses: nextExpenses,
         };
       });
+      const existing = bundleRef.current.state.steps.find((s) => s.id === stepId);
+      const nextTitle = patch.title ?? existing?.title ?? 'Étape';
+      const nextDayId = patch.dayId ?? existing?.dayId;
+      notifyTripChange({
+        changeSummaryFr: `a modifié l’étape « ${nextTitle} »`,
+        changeSummaryEn: `updated step "${nextTitle}"`,
+        sectionLabel: 'Planning',
+        tab: 'planning',
+        dayId: nextDayId,
+      });
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const deleteStep = useCallback(
     (stepId: string) => {
+      const existing = bundleRef.current.state.steps.find((s) => s.id === stepId);
       mutate((prev) => ({
         ...prev,
         steps: prev.steps.filter((s) => s.id !== stepId),
         expenses: prev.expenses.filter((e) => e.linkedStepId !== stepId),
       }));
+      if (existing) {
+        notifyTripChange({
+          changeSummaryFr: `a supprimé l’étape « ${existing.title} »`,
+          changeSummaryEn: `deleted step "${existing.title}"`,
+          sectionLabel: 'Planning',
+          tab: 'planning',
+          dayId: existing.dayId,
+        });
+      }
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const moveStepOrder = useCallback(
     (stepId: string, direction: 'up' | 'down') => {
+      const existing = bundleRef.current.state.steps.find((s) => s.id === stepId);
       mutate((prev) => {
         const target = prev.steps.find((s) => s.id === stepId);
         if (!target) return prev;
@@ -1867,12 +1998,25 @@ export function TripProvider({ children }: { children: ReactNode }) {
           ),
         };
       });
+      if (existing) {
+        notifyTripChange({
+          changeSummaryFr: `a réorganisé « ${existing.title} » dans le planning`,
+          changeSummaryEn: `reordered "${existing.title}" in the schedule`,
+          sectionLabel: 'Planning',
+          tab: 'planning',
+          dayId: existing.dayId,
+          tagKey: `reorder-${existing.dayId}`,
+          debounceMs: 2500,
+        });
+      }
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const moveStepToDay = useCallback(
     (stepId: string, targetDayId: string) => {
+      const existing = bundleRef.current.state.steps.find((s) => s.id === stepId);
+      if (!existing || existing.dayId === targetDayId) return;
       mutate((prev) => {
         const target = prev.steps.find((s) => s.id === stepId);
         if (!target || target.dayId === targetDayId) return prev;
@@ -1888,8 +2032,22 @@ export function TripProvider({ children }: { children: ReactNode }) {
           ),
         };
       });
+      const targetDay = days.find((d) => d.id === targetDayId);
+      const targetLabelFr = targetDay
+        ? `J${targetDay.dayNumber} · ${getDayLabel(targetDay, 'fr').dateShort}`
+        : targetDayId;
+      const targetLabelEn = targetDay
+        ? `D${targetDay.dayNumber} · ${getDayLabel(targetDay, 'en').dateShort}`
+        : targetDayId;
+      notifyTripChange({
+        changeSummaryFr: `a déplacé « ${existing.title} » vers ${targetLabelFr}`,
+        changeSummaryEn: `moved "${existing.title}" to ${targetLabelEn}`,
+        sectionLabel: 'Planning',
+        tab: 'planning',
+        dayId: targetDayId,
+      });
     },
-    [mutate]
+    [days, mutate, notifyTripChange]
   );
 
   const assignBonusActivity = useCallback(
@@ -1929,8 +2087,24 @@ export function TripProvider({ children }: { children: ReactNode }) {
           },
         },
       }));
+      const targetDay = days.find((d) => d.id === dayId);
+      const dayLabelFr = targetDay
+        ? `J${targetDay.dayNumber} · ${getDayLabel(targetDay, 'fr').dateShort}`
+        : dayId;
+      const dayLabelEn = targetDay
+        ? `D${targetDay.dayNumber} · ${getDayLabel(targetDay, 'en').dateShort}`
+        : dayId;
+      notifyTripChange({
+        changeSummaryFr: `a modifié le carnet du ${dayLabelFr}`,
+        changeSummaryEn: `updated the journal for ${dayLabelEn}`,
+        sectionLabel: 'Carnet',
+        tab: 'carnet',
+        dayId,
+        tagKey: `memory-${dayId}`,
+        debounceMs: 4000,
+      });
     },
-    [mutate]
+    [days, mutate, notifyTripChange]
   );
 
   const generateDayJournal = useCallback(
@@ -2017,6 +2191,16 @@ export function TripProvider({ children }: { children: ReactNode }) {
           },
         }));
 
+        const dayLabelFr = `J${targetDay.dayNumber} · ${getDayLabel(targetDay, 'fr').dateShort}`;
+        const dayLabelEn = `D${targetDay.dayNumber} · ${getDayLabel(targetDay, 'en').dateShort}`;
+        notifyTripChange({
+          changeSummaryFr: `a rédigé le journal du ${dayLabelFr}`,
+          changeSummaryEn: `drafted the journal for ${dayLabelEn}`,
+          sectionLabel: 'Carnet',
+          tab: 'carnet',
+          dayId,
+        });
+
         return { ok: true };
       } catch (err: unknown) {
         return {
@@ -2030,11 +2214,12 @@ export function TripProvider({ children }: { children: ReactNode }) {
         };
       }
     },
-    [days, lang, mutate, weatherByDay]
+    [days, lang, mutate, notifyTripChange, weatherByDay]
   );
 
   const clearDayAiJournal = useCallback(
     (dayId: string) => {
+      const hadJournal = Boolean(bundleRef.current.state.aiJournals?.[dayId]);
       mutate((prev) => {
         if (!prev.aiJournals || !prev.aiJournals[dayId]) return prev;
         const nextAi = { ...prev.aiJournals };
@@ -2044,48 +2229,118 @@ export function TripProvider({ children }: { children: ReactNode }) {
           aiJournals: nextAi,
         };
       });
+      if (hadJournal) {
+        const targetDay = days.find((d) => d.id === dayId);
+        const dayLabelFr = targetDay
+          ? `J${targetDay.dayNumber} · ${getDayLabel(targetDay, 'fr').dateShort}`
+          : dayId;
+        const dayLabelEn = targetDay
+          ? `D${targetDay.dayNumber} · ${getDayLabel(targetDay, 'en').dateShort}`
+          : dayId;
+        notifyTripChange({
+          changeSummaryFr: `a effacé le journal IA du ${dayLabelFr}`,
+          changeSummaryEn: `cleared the AI journal for ${dayLabelEn}`,
+          sectionLabel: 'Carnet',
+          tab: 'carnet',
+          dayId,
+        });
+      }
     },
-    [mutate]
+    [days, mutate, notifyTripChange]
   );
 
   const toggleExpensePaid = useCallback(
     (expenseId: string) => {
+      const existing = bundleRef.current.state.expenses.find((e) => e.id === expenseId);
       mutate((prev) => ({
         ...prev,
         expenses: prev.expenses.map((e) => (e.id === expenseId ? { ...e, paid: !e.paid } : e)),
       }));
+      if (existing) {
+        const nextPaid = !existing.paid;
+        notifyTripChange({
+          changeSummaryFr: nextPaid
+            ? `a marqué la dépense « ${existing.title} » comme payée`
+            : `a marqué la dépense « ${existing.title} » comme à payer`,
+          changeSummaryEn: nextPaid
+            ? `marked expense "${existing.title}" as paid`
+            : `marked expense "${existing.title}" as unpaid`,
+          sectionLabel: 'Budget',
+          tab: 'budget',
+          isBudgetChange: true,
+        });
+      }
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const addExpense = useCallback(
     (expense: Omit<Expense, 'id'>) => {
+      const tripCurrency = bundleRef.current.state.currencies.tripCurrency;
       mutate((prev) => ({
         ...prev,
         expenses: [...prev.expenses, { ...expense, id: generateId('exp') }],
       }));
+      const formattedFr = formatCurrencyAmount(expense.amountGbp, tripCurrency, 'fr-FR');
+      const formattedEn = formatCurrencyAmount(expense.amountGbp, tripCurrency, 'en-GB');
+      notifyTripChange({
+        changeSummaryFr: `a ajouté la dépense « ${expense.title} » (${formattedFr})`,
+        changeSummaryEn: `added expense "${expense.title}" (${formattedEn})`,
+        sectionLabel: 'Budget',
+        tab: 'budget',
+        isBudgetChange: true,
+      });
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const updateExpense = useCallback(
     (expenseId: string, patch: Partial<Omit<Expense, 'id'>>) => {
+      const existing = bundleRef.current.state.expenses.find((e) => e.id === expenseId);
+      const tripCurrency = bundleRef.current.state.currencies.tripCurrency;
       mutate((prev) => ({
         ...prev,
         expenses: prev.expenses.map((e) => (e.id === expenseId ? { ...e, ...patch } : e)),
       }));
+      const nextTitle = patch.title ?? existing?.title ?? 'Dépense';
+      const nextAmount = patch.amountGbp ?? existing?.amountGbp;
+      const suffixFr =
+        typeof nextAmount === 'number'
+          ? ` (${formatCurrencyAmount(nextAmount, tripCurrency, 'fr-FR')})`
+          : '';
+      const suffixEn =
+        typeof nextAmount === 'number'
+          ? ` (${formatCurrencyAmount(nextAmount, tripCurrency, 'en-GB')})`
+          : '';
+      notifyTripChange({
+        changeSummaryFr: `a modifié la dépense « ${nextTitle} »${suffixFr}`,
+        changeSummaryEn: `updated expense "${nextTitle}"${suffixEn}`,
+        sectionLabel: 'Budget',
+        tab: 'budget',
+        isBudgetChange: true,
+      });
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const deleteExpense = useCallback(
     (expenseId: string) => {
+      const existing = bundleRef.current.state.expenses.find((e) => e.id === expenseId);
       mutate((prev) => ({
         ...prev,
         expenses: prev.expenses.filter((e) => e.id !== expenseId),
       }));
+      if (existing) {
+        notifyTripChange({
+          changeSummaryFr: `a supprimé la dépense « ${existing.title} »`,
+          changeSummaryEn: `deleted expense "${existing.title}"`,
+          sectionLabel: 'Budget',
+          tab: 'budget',
+          isBudgetChange: true,
+        });
+      }
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const updateRates = useCallback(
@@ -2097,8 +2352,17 @@ export function TripProvider({ children }: { children: ReactNode }) {
           eurPerGbp: Math.max(0.0001, rates.eurPerGbp),
         },
       }));
+      notifyTripChange({
+        changeSummaryFr: 'a modifié le taux de change',
+        changeSummaryEn: 'updated the exchange rate',
+        sectionLabel: 'Budget',
+        tab: 'budget',
+        isBudgetChange: true,
+        tagKey: 'rates',
+        debounceMs: 3500,
+      });
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const updateCurrencies = useCallback(
@@ -2117,8 +2381,15 @@ export function TripProvider({ children }: { children: ReactNode }) {
               }
             : prev.rates,
       }));
+      notifyTripChange({
+        changeSummaryFr: `a modifié les devises (${currencies.tripCurrency} / ${currencies.homeCurrency})`,
+        changeSummaryEn: `updated currencies (${currencies.tripCurrency} / ${currencies.homeCurrency})`,
+        sectionLabel: 'Infos',
+        tab: 'infos',
+        isBudgetChange: true,
+      });
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const addPerson = useCallback(
@@ -2129,6 +2400,9 @@ export function TripProvider({ children }: { children: ReactNode }) {
         typeof rawAge === 'number' && Number.isFinite(rawAge) && rawAge >= 0 && rawAge <= 120
           ? Math.floor(rawAge)
           : undefined;
+      const alreadyExists = bundleRef.current.state.people.some(
+        (p) => p.toLowerCase() === name.toLowerCase()
+      );
       mutate((prev) => {
         const existing = prev.people.find((p) => p.toLowerCase() === name.toLowerCase());
         if (existing) {
@@ -2151,8 +2425,16 @@ export function TripProvider({ children }: { children: ReactNode }) {
           travelerAges: Object.keys(nextAges).length > 0 ? nextAges : prev.travelerAges,
         };
       });
+      if (!alreadyExists) {
+        notifyTripChange({
+          changeSummaryFr: `a ajouté le voyageur ${name}`,
+          changeSummaryEn: `added traveler ${name}`,
+          sectionLabel: 'Voyageurs',
+          tab: 'infos',
+        });
+      }
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const updatePersonAge = useCallback(
@@ -2173,8 +2455,22 @@ export function TripProvider({ children }: { children: ReactNode }) {
           travelerAges: Object.keys(nextAges).length > 0 ? nextAges : undefined,
         };
       });
+      notifyTripChange({
+        changeSummaryFr:
+          validAge !== undefined
+            ? `a mis à jour l’âge de ${name} (${validAge} ans)`
+            : `a effacé l’âge de ${name}`,
+        changeSummaryEn:
+          validAge !== undefined
+            ? `updated ${name}'s age (${validAge})`
+            : `cleared ${name}'s age`,
+        sectionLabel: 'Voyageurs',
+        tab: 'infos',
+        tagKey: `age-${name}`,
+        debounceMs: 3000,
+      });
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const removePerson = useCallback(
@@ -2216,14 +2512,24 @@ export function TripProvider({ children }: { children: ReactNode }) {
           }),
         };
       });
+      notifyTripChange({
+        changeSummaryFr: `a retiré le voyageur ${name}`,
+        changeSummaryEn: `removed traveler ${name}`,
+        sectionLabel: 'Voyageurs',
+        tab: 'infos',
+      });
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const addPaymentMethod = useCallback(
     (rawName: string) => {
       const name = rawName.trim();
       if (!name) return;
+      const alreadyExists = bundleRef.current.state.paymentMethods.some(
+        (m) => m.toLowerCase() === name.toLowerCase()
+      );
+      if (alreadyExists) return;
       mutate((prev) => {
         if (prev.paymentMethods.some((m) => m.toLowerCase() === name.toLowerCase())) {
           return prev;
@@ -2233,8 +2539,15 @@ export function TripProvider({ children }: { children: ReactNode }) {
           paymentMethods: [...prev.paymentMethods, name],
         };
       });
+      notifyTripChange({
+        changeSummaryFr: `a ajouté le moyen de paiement « ${name} »`,
+        changeSummaryEn: `added payment method "${name}"`,
+        sectionLabel: 'Infos',
+        tab: 'infos',
+        isBudgetChange: true,
+      });
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const removePaymentMethod = useCallback(
@@ -2246,8 +2559,15 @@ export function TripProvider({ children }: { children: ReactNode }) {
           e.paymentMethod === name ? { ...e, paymentMethod: undefined } : e
         ),
       }));
+      notifyTripChange({
+        changeSummaryFr: `a supprimé le moyen de paiement « ${name} »`,
+        changeSummaryEn: `removed payment method "${name}"`,
+        sectionLabel: 'Infos',
+        tab: 'infos',
+        isBudgetChange: true,
+      });
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const addPracticalNote = useCallback(
@@ -2267,30 +2587,53 @@ export function TripProvider({ children }: { children: ReactNode }) {
           },
         ],
       }));
+      notifyTripChange({
+        changeSummaryFr: `a ajouté la note « ${title || 'Note'} »`,
+        changeSummaryEn: `added note "${title || 'Note'}"`,
+        sectionLabel: 'Infos',
+        tab: 'infos',
+      });
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const updatePracticalNote = useCallback(
     (id: string, patch: Partial<Omit<PracticalNote, 'id'>>) => {
+      const existing = bundleRef.current.state.practicalNotes.find((n) => n.id === id);
       mutate((prev) => ({
         ...prev,
         practicalNotes: prev.practicalNotes.map((n) =>
           n.id === id ? { ...n, ...patch } : n
         ),
       }));
+      const nextTitle = patch.title?.trim() || existing?.title || 'Note';
+      notifyTripChange({
+        changeSummaryFr: `a modifié la note « ${nextTitle} »`,
+        changeSummaryEn: `updated note "${nextTitle}"`,
+        sectionLabel: 'Infos',
+        tab: 'infos',
+      });
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const deletePracticalNote = useCallback(
     (id: string) => {
+      const existing = bundleRef.current.state.practicalNotes.find((n) => n.id === id);
       mutate((prev) => ({
         ...prev,
         practicalNotes: prev.practicalNotes.filter((n) => n.id !== id),
       }));
+      if (existing) {
+        notifyTripChange({
+          changeSummaryFr: `a supprimé la note « ${existing.title} »`,
+          changeSummaryEn: `deleted note "${existing.title}"`,
+          sectionLabel: 'Infos',
+          tab: 'infos',
+        });
+      }
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const addFlight = useCallback(
@@ -2383,12 +2726,21 @@ export function TripProvider({ children }: { children: ReactNode }) {
 
   const deleteFlight = useCallback(
     (id: string) => {
+      const existing = (bundleRef.current.state.flights ?? []).find((f) => f.id === id);
       mutate((prev) => ({
         ...prev,
         flights: (prev.flights ?? []).filter((f) => f.id !== id),
       }));
+      if (existing) {
+        notifyTripChange({
+          changeSummaryFr: `a supprimé le vol ${existing.flightNumber}`,
+          changeSummaryEn: `deleted flight ${existing.flightNumber}`,
+          sectionLabel: 'Vols',
+          tab: 'infos',
+        });
+      }
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const addTodoItem = useCallback(
@@ -2415,12 +2767,19 @@ export function TripProvider({ children }: { children: ReactNode }) {
           ...(prev.todos ?? []),
         ],
       }));
+      notifyTripChange({
+        changeSummaryFr: `a ajouté « ${title} » à la liste ToDo`,
+        changeSummaryEn: `added "${title}" to the ToDo list`,
+        sectionLabel: 'ToDo',
+        tab: 'activites',
+      });
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const updateTodoItem = useCallback(
     (id: string, patch: Partial<Omit<TripTodoItem, 'id' | 'createdAt'>>) => {
+      const existing = (bundleRef.current.state.todos ?? []).find((t) => t.id === id);
       mutate((prev) => ({
         ...prev,
         todos: (prev.todos ?? []).map((item) =>
@@ -2438,18 +2797,34 @@ export function TripProvider({ children }: { children: ReactNode }) {
             : item
         ),
       }));
+      const nextTitle = patch.title?.trim() || existing?.title || 'ToDo';
+      notifyTripChange({
+        changeSummaryFr: `a modifié « ${nextTitle} » dans la liste ToDo`,
+        changeSummaryEn: `updated "${nextTitle}" in the ToDo list`,
+        sectionLabel: 'ToDo',
+        tab: 'activites',
+      });
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const deleteTodoItem = useCallback(
     (id: string) => {
+      const existing = (bundleRef.current.state.todos ?? []).find((t) => t.id === id);
       mutate((prev) => ({
         ...prev,
         todos: (prev.todos ?? []).filter((item) => item.id !== id),
       }));
+      if (existing) {
+        notifyTripChange({
+          changeSummaryFr: `a supprimé « ${existing.title} » de la liste ToDo`,
+          changeSummaryEn: `deleted "${existing.title}" from the ToDo list`,
+          sectionLabel: 'ToDo',
+          tab: 'activites',
+        });
+      }
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const scheduleTodoItem = useCallback(
@@ -2483,14 +2858,28 @@ export function TripProvider({ children }: { children: ReactNode }) {
 
   const toggleChecklistItem = useCallback(
     (itemId: string) => {
+      const existing = bundleRef.current.state.checklist.find((i) => i.id === itemId);
       mutate((prev) => ({
         ...prev,
         checklist: prev.checklist.map((item) =>
           item.id === itemId ? { ...item, checked: !item.checked } : item
         ),
       }));
+      if (existing) {
+        const nextChecked = !existing.checked;
+        notifyTripChange({
+          changeSummaryFr: nextChecked
+            ? `a coché « ${existing.label} » dans la checklist`
+            : `a décoché « ${existing.label} » dans la checklist`,
+          changeSummaryEn: nextChecked
+            ? `checked "${existing.label}" in the checklist`
+            : `unchecked "${existing.label}" in the checklist`,
+          sectionLabel: 'Checklist',
+          tab: 'infos',
+        });
+      }
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const addChecklistItem = useCallback(
@@ -2504,18 +2893,33 @@ export function TripProvider({ children }: { children: ReactNode }) {
           { id: generateId('chk'), label: trimmed, category, checked: false },
         ],
       }));
+      notifyTripChange({
+        changeSummaryFr: `a ajouté « ${trimmed} » à la checklist`,
+        changeSummaryEn: `added "${trimmed}" to the checklist`,
+        sectionLabel: 'Checklist',
+        tab: 'infos',
+      });
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const deleteChecklistItem = useCallback(
     (itemId: string) => {
+      const existing = bundleRef.current.state.checklist.find((i) => i.id === itemId);
       mutate((prev) => ({
         ...prev,
         checklist: prev.checklist.filter((item) => item.id !== itemId),
       }));
+      if (existing) {
+        notifyTripChange({
+          changeSummaryFr: `a supprimé « ${existing.label} » de la checklist`,
+          changeSummaryEn: `deleted "${existing.label}" from the checklist`,
+          sectionLabel: 'Checklist',
+          tab: 'infos',
+        });
+      }
     },
-    [mutate]
+    [mutate, notifyTripChange]
   );
 
   const setFamilyCode = useCallback(

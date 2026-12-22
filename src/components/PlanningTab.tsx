@@ -88,10 +88,11 @@ export function PlanningTab() {
   const doneCount = daySteps.filter((s) => s.done).length;
 
   const scrollToOverviewDay = useCallback(
-    (dayId: string) => {
+    (dayId: string, behavior: ScrollBehavior = 'smooth') => {
       setOverviewActiveDayId(dayId);
       setSelectedDayId(dayId);
-      programmaticScrollUntilRef.current = Date.now() + 550;
+      programmaticScrollUntilRef.current =
+        Date.now() + (behavior === 'smooth' ? 550 : 200);
 
       const container = document.getElementById('app-scroll-container');
       const el = overviewDayRefs.current[dayId];
@@ -106,7 +107,7 @@ export function PlanningTab() {
 
       container.scrollTo({
         top: Math.max(0, targetScrollTop),
-        behavior: 'smooth',
+        behavior,
       });
     },
     [setSelectedDayId]
@@ -119,6 +120,7 @@ export function PlanningTab() {
     if (!container) return;
 
     let rafId: number | null = null;
+    let initialScrollRafId: number | null = null;
 
     const computeActiveDay = () => {
       rafId = null;
@@ -159,13 +161,24 @@ export function PlanningTab() {
       rafId = window.requestAnimationFrame(computeActiveDay);
     };
 
-    computeActiveDay();
+    const hasToday = days.some((d) => d.id === todayIso);
+    if (hasToday) {
+      setOverviewActiveDayId(todayIso);
+      programmaticScrollUntilRef.current = Date.now() + 250;
+      initialScrollRafId = window.requestAnimationFrame(() => {
+        scrollToOverviewDay(todayIso, 'auto');
+      });
+    } else {
+      computeActiveDay();
+    }
+
     container.addEventListener('scroll', handleScroll, { passive: true });
     return () => {
       container.removeEventListener('scroll', handleScroll);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (initialScrollRafId !== null) window.cancelAnimationFrame(initialScrollRafId);
     };
-  }, [viewMode, days]);
+  }, [viewMode, days, todayIso, scrollToOverviewDay]);
 
   const openDayInDetail = (dayId: string) => {
     setSelectedDayId(dayId);

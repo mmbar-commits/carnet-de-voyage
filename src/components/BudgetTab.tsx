@@ -17,6 +17,7 @@ import {
   formatExpensePeopleLabel,
   resolveExpensePeople,
 } from '../utils/expensePeople';
+import { parseStepStartMinutes } from '../utils/tripDay';
 import { ExpenseModal } from './ExpenseModal';
 
 const ALL_CATEGORIES: ExpenseCategory[] = [
@@ -93,10 +94,44 @@ export function BudgetTab() {
       : formatCurrencyAmount(amountInTrip, tripCurrency, locale);
   };
 
+  const sortedExpenses = useMemo(() => {
+    const dayIndexMap = new Map<string, number>();
+    days.forEach((d, idx) => dayIndexMap.set(d.id, idx));
+
+    const stepById = new Map(state.steps.map((s) => [s.id, s]));
+
+    const getDayRank = (dayId: string): number => {
+      if (dayId === 'global') return -1;
+      const idx = dayIndexMap.get(dayId);
+      return idx !== undefined ? idx : days.length;
+    };
+
+    return state.expenses
+      .map((exp, originalIndex) => ({ exp, originalIndex }))
+      .sort((a, b) => {
+        const dayDiff = getDayRank(a.exp.dayId) - getDayRank(b.exp.dayId);
+        if (dayDiff !== 0) return dayDiff;
+
+        const stepA = a.exp.linkedStepId ? stepById.get(a.exp.linkedStepId) : undefined;
+        const stepB = b.exp.linkedStepId ? stepById.get(b.exp.linkedStepId) : undefined;
+
+        const minsA = stepA ? parseStepStartMinutes(stepA.timeStart) : Number.MAX_SAFE_INTEGER;
+        const minsB = stepB ? parseStepStartMinutes(stepB.timeStart) : Number.MAX_SAFE_INTEGER;
+        if (minsA !== minsB) return minsA - minsB;
+
+        const orderA = stepA ? stepA.order : Number.MAX_SAFE_INTEGER;
+        const orderB = stepB ? stepB.order : Number.MAX_SAFE_INTEGER;
+        if (orderA !== orderB) return orderA - orderB;
+
+        return a.originalIndex - b.originalIndex;
+      })
+      .map(({ exp }) => exp);
+  }, [state.expenses, state.steps, days]);
+
   const filteredExpenses = useMemo(() => {
-    if (categoryFilter === 'all') return state.expenses;
-    return state.expenses.filter((e) => e.category === categoryFilter);
-  }, [state.expenses, categoryFilter]);
+    if (categoryFilter === 'all') return sortedExpenses;
+    return sortedExpenses.filter((e) => e.category === categoryFilter);
+  }, [sortedExpenses, categoryFilter]);
 
   const totals = useMemo(() => {
     let total = 0;
@@ -156,7 +191,7 @@ export function BudgetTab() {
 
   const categoryGroups = useMemo(() => {
     return ALL_CATEGORIES.map((cat) => {
-      const items = state.expenses.filter((e) => e.category === cat);
+      const items = sortedExpenses.filter((e) => e.category === cat);
       return {
         id: cat,
         title: getCategoryLabel(cat, lang),
@@ -164,12 +199,12 @@ export function BudgetTab() {
         subtotalGbp: items.reduce((sum, i) => sum + i.amountGbp, 0),
       };
     });
-  }, [state.expenses, lang]);
+  }, [sortedExpenses, lang]);
 
   const paymentGroups = useMemo(() => {
     const known = new Set<string>(state.paymentMethods);
     const extras = new Set<string>();
-    for (const exp of state.expenses) {
+    for (const exp of sortedExpenses) {
       if (exp.paymentMethod && !known.has(exp.paymentMethod)) {
         extras.add(exp.paymentMethod);
       }
@@ -177,7 +212,7 @@ export function BudgetTab() {
 
     const orderedMethods = [...state.paymentMethods, ...Array.from(extras)];
     const groups = orderedMethods.map((method) => {
-      const items = state.expenses.filter((e) => e.paymentMethod === method);
+      const items = sortedExpenses.filter((e) => e.paymentMethod === method);
       return {
         id: method,
         title: method,
@@ -186,7 +221,7 @@ export function BudgetTab() {
       };
     });
 
-    const unspecifiedItems = state.expenses.filter((e) => !e.paymentMethod);
+    const unspecifiedItems = sortedExpenses.filter((e) => !e.paymentMethod);
     groups.push({
       id: 'non_precise',
       title: t.budget.unspecified,
@@ -195,7 +230,7 @@ export function BudgetTab() {
     });
 
     return groups;
-  }, [state.expenses, state.paymentMethods, t.budget.unspecified]);
+  }, [sortedExpenses, state.paymentMethods, t.budget.unspecified]);
 
   const peopleGroups = useMemo(() => {
     const known = new Set<string>(state.people);
@@ -203,7 +238,7 @@ export function BudgetTab() {
     const forAllItems: Expense[] = [];
     const unspecifiedItems: Expense[] = [];
 
-    for (const exp of state.expenses) {
+    for (const exp of sortedExpenses) {
       const resolved = resolveExpensePeople(exp);
       if (resolved.forAll) {
         forAllItems.push(exp);
@@ -236,7 +271,7 @@ export function BudgetTab() {
     for (const personName of orderedPeople) {
       const items: Expense[] = [];
       let subtotalGbp = 0;
-      for (const exp of state.expenses) {
+      for (const exp of sortedExpenses) {
         const resolved = resolveExpensePeople(exp);
         if (!resolved.forAll && resolved.people.includes(personName)) {
           items.push(exp);
@@ -259,7 +294,7 @@ export function BudgetTab() {
     });
 
     return groups;
-  }, [state.expenses, state.people, t.budget.unspecified, lang]);
+  }, [sortedExpenses, state.people, t.budget.unspecified, lang]);
 
   const allDaysExpanded = dayGroups.every((g) => Boolean(expandedDays[g.id]));
   const setAllDaysExpanded = (expanded: boolean) => {

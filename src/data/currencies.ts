@@ -171,21 +171,15 @@ export function formatCurrencyAmount(
   locale: string
 ): string {
   const opt = getCurrencyOption(code);
-  const isNegative = amount < 0;
-  const abs = Math.abs(amount);
+  const rounded = Math.round(amount * 100) / 100;
+  const isNegative = rounded < 0;
+  const abs = Math.abs(rounded);
   const sign = isNegative ? '-' : '';
-  const maxDecimals = opt.decimals ?? 2;
 
-  let formattedNumber: string;
-  if (maxDecimals === 0) {
-    formattedNumber = Math.round(abs).toLocaleString(locale);
-  } else {
-    const isWhole = Math.abs(abs - Math.round(abs)) < 1e-9;
-    formattedNumber = abs.toLocaleString(locale, {
-      minimumFractionDigits: isWhole ? 0 : maxDecimals,
-      maximumFractionDigits: maxDecimals,
-    });
-  }
+  const formattedNumber = abs.toLocaleString(locale, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 
   const pos = opt.symbolPosition ?? 'prefix';
   if (pos === 'suffix') {

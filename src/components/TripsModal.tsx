@@ -8,6 +8,7 @@ import {
 import { UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
 import type { CurrencyCode, MemberRole } from '../types/trip';
+import { useModalBackHandler } from '../utils/backNavigation';
 
 const QUICK_CITY_NAMES = [
   'Rome',
@@ -42,6 +43,8 @@ export function TripsModal() {
     createNewTrip,
     joinTripByCode,
   } = useTrip();
+
+  useModalBackHandler(tripsModalOpen, () => setTripsModalOpen(false));
 
   const initialDates = defaultDates();
   const [showCreateForm, setShowCreateForm] = useState(false);

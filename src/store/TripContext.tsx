@@ -11,6 +11,7 @@ import {
 import { formatCurrencyAmount } from '../data/currencies';
 import { TRIP_DAYS } from '../data/days';
 import { getBookingLabel, getDayLabel } from '../i18n/translations';
+import { consumeModalBackPop } from '../utils/backNavigation';
 import { formatTravelersForAi } from '../utils/compatibility';
 import {
   getDefaultDayIdForTrip,
@@ -198,12 +199,14 @@ interface TripContextValue {
   langPref: LanguagePreference;
   detectedDeviceLang: Language;
   activeTab: TabId;
+  planningViewMode: 'overview' | 'day';
   selectedDayId: string;
   syncStatus: SyncStatus;
   weatherByDay: Record<string, DayWeather>;
   setLang: (lang: Language) => void;
   setLangPref: (pref: LanguagePreference) => void;
   setActiveTab: (tab: TabId) => void;
+  setPlanningViewMode: (mode: 'overview' | 'day') => void;
   setSelectedDayId: (dayId: string) => void;
   navigateToDay: (dayId: string, tab?: TabId) => void;
 
@@ -360,6 +363,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
   }, [lang]);
 
   const [activeTab, setActiveTab] = useState<TabId>('planning');
+  const [planningViewMode, setPlanningViewMode] = useState<'overview' | 'day'>('overview');
   const [selectedDayIdState, setSelectedDayIdState] = useState<string>(() => {
     if (authRequired) return '';
     const initialDays =
@@ -1151,6 +1155,104 @@ export function TripProvider({ children }: { children: ReactNode }) {
     },
     [setSelectedDayId]
   );
+
+  // Browser / Android PWA Back button history stack
+  const navReadyRef = useRef(false);
+  const isPoppingNavRef = useRef(false);
+  const lastNavKeyRef = useRef<string>('');
+  const activeTripIdRef = useRef<string | null>(activeTripId);
+  activeTripIdRef.current = activeTripId;
+  const openTripRef = useRef(openTrip);
+  openTripRef.current = openTrip;
+  const closeActiveTripRef = useRef(closeActiveTrip);
+  closeActiveTripRef.current = closeActiveTrip;
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (authRequired && authLoading) return;
+
+    const navKey = `${activeTripId ?? '__hub__'}|${activeTab}|${planningViewMode}`;
+    const navState = {
+      __cvNav: true,
+      tripId: activeTripId,
+      tab: activeTab,
+      planningView: planningViewMode,
+      dayId: selectedDayId,
+    };
+
+    if (!navReadyRef.current) {
+      navReadyRef.current = true;
+      lastNavKeyRef.current = navKey;
+      window.history.replaceState(navState, '', window.location.href);
+      return;
+    }
+
+    if (isPoppingNavRef.current) {
+      isPoppingNavRef.current = false;
+      lastNavKeyRef.current = navKey;
+      return;
+    }
+
+    if (navKey !== lastNavKeyRef.current) {
+      lastNavKeyRef.current = navKey;
+      window.history.pushState(navState, '', window.location.href);
+    }
+  }, [authRequired, authLoading, activeTripId, activeTab, planningViewMode, selectedDayId]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const handlePopState = (event: PopStateEvent) => {
+      if (consumeModalBackPop()) {
+        return;
+      }
+
+      const st = event.state as
+        | {
+            __cvNav?: boolean;
+            tripId?: string | null;
+            tab?: TabId;
+            planningView?: 'overview' | 'day';
+            dayId?: string;
+          }
+        | null;
+
+      if (!st || !st.__cvNav) {
+        return;
+      }
+
+      const nextTripId = st.tripId ?? null;
+      const nextTab: TabId = st.tab ?? 'planning';
+      const nextPlanningView: 'overview' | 'day' =
+        st.planningView === 'day' ? 'day' : 'overview';
+
+      isPoppingNavRef.current = true;
+      lastNavKeyRef.current = `${nextTripId ?? '__hub__'}|${nextTab}|${nextPlanningView}`;
+
+      if (nextTripId !== activeTripIdRef.current) {
+        if (nextTripId) {
+          openTripRef.current(nextTripId);
+        } else {
+          closeActiveTripRef.current();
+        }
+      }
+
+      setPlanningViewMode(nextPlanningView);
+      setActiveTab(nextTab);
+      if (st.dayId) {
+        setSelectedDayId(st.dayId);
+      }
+
+      window.setTimeout(() => {
+        isPoppingNavRef.current = false;
+      }, 0);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, [setSelectedDayId]);
 
   // Persist to scoped localStorage + debounced optional Supabase push (only when active & canEdit)
   useEffect(() => {
@@ -3238,12 +3340,14 @@ export function TripProvider({ children }: { children: ReactNode }) {
       langPref,
       detectedDeviceLang,
       activeTab,
+      planningViewMode,
       selectedDayId,
       syncStatus,
       weatherByDay,
       setLang,
       setLangPref,
       setActiveTab,
+      setPlanningViewMode,
       setSelectedDayId,
       navigateToDay,
       authUser,
@@ -3338,6 +3442,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
       langPref,
       detectedDeviceLang,
       activeTab,
+      planningViewMode,
       selectedDayId,
       syncStatus,
       weatherByDay,

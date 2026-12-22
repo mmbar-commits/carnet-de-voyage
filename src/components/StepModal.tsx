@@ -26,6 +26,7 @@ import type {
   TransportMode,
   TripStep,
 } from '../types/trip';
+import { useModalBackHandler } from '../utils/backNavigation';
 import { computeStepCompatibility } from '../utils/compatibility';
 import { getIndividualTravelers } from '../utils/expensePeople';
 import { TransportModeIcon } from './TransportModeIcon';
@@ -54,6 +55,7 @@ export function StepModal({
   onSave,
   onDelete,
 }: StepModalProps) {
+  useModalBackHandler(true, onClose);
   const { days, state, lang } = useTrip();
   const t = UI_TEXT[lang];
   const tm = t.stepModal;

@@ -18,6 +18,7 @@ import {
   type AssistantAttachment,
 } from '../store/sync';
 import { useTrip } from '../store/TripContext';
+import { useModalBackHandler } from '../utils/backNavigation';
 import { formatTravelersForAi } from '../utils/compatibility';
 import { getTodayIsoInTimezone } from '../utils/tripDay';
 
@@ -117,6 +118,7 @@ function getSpeechRecognitionCtor(): (new () => BrowserSpeechRecognition) | null
 }
 
 export function AiAssistantModal({ onClose }: AiAssistantModalProps) {
+  useModalBackHandler(true, onClose);
   const {
     lang,
     state,

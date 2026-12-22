@@ -21,8 +21,6 @@ import { StepModal } from './StepModal';
 import { TransportModeIcon } from './TransportModeIcon';
 import { WeatherStrip } from './WeatherBadge';
 
-type PlanningViewMode = 'day' | 'overview';
-
 export function PlanningTab() {
   const {
     lang,
@@ -31,6 +29,8 @@ export function PlanningTab() {
     selectedDayId,
     setSelectedDayId,
     setActiveTab,
+    planningViewMode: viewMode,
+    setPlanningViewMode: setViewMode,
     canEdit,
     weatherByDay,
     toggleStepDone,
@@ -42,7 +42,6 @@ export function PlanningTab() {
     moveStepToDay,
   } = useTrip();
 
-  const [viewMode, setViewMode] = useState<PlanningViewMode>('overview');
   const [overviewActiveDayId, setOverviewActiveDayId] = useState<string>(
     () => selectedDayId || days[0]?.id || ''
   );

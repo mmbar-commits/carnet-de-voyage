@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { ArrowLeft, Lock, Mail, Sparkles, X } from 'lucide-react';
 import { UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
+import { useModalBackHandler } from '../utils/backNavigation';
 
 export function AccountModal() {
   const {
@@ -23,6 +24,13 @@ export function AccountModal() {
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  useModalBackHandler(accountModalOpen, () => {
+    setResetMode(false);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setAccountModalOpen(false);
+  });
 
   if (!accountModalOpen) return null;
 

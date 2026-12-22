@@ -9,6 +9,7 @@ import {
 import { getCategoryLabel, getDayLabel, UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
 import type { Expense, ExpenseCategory } from '../types/trip';
+import { useModalBackHandler } from '../utils/backNavigation';
 import {
   getIndividualTravelers,
   resolveExpensePeople,
@@ -29,6 +30,7 @@ export function ExpenseModal({
   onSave,
   onDelete,
 }: ExpenseModalProps) {
+  useModalBackHandler(true, onClose);
   const { lang, state, days } = useTrip();
   const t = UI_TEXT[lang];
   const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';

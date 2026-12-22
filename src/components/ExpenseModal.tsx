@@ -1,7 +1,11 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Trash2, X } from 'lucide-react';
-import { getCurrencyChipLabel } from '../data/currencies';
+import {
+  formatCurrencyAmount,
+  getApproxRate,
+  getCurrencyChipLabel,
+} from '../data/currencies';
 import { getCategoryLabel, getDayLabel, UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
 import type { Expense, ExpenseCategory } from '../types/trip';
@@ -27,11 +31,23 @@ export function ExpenseModal({
 }: ExpenseModalProps) {
   const { lang, state, days } = useTrip();
   const t = UI_TEXT[lang];
-  const tripCurrencyChip = getCurrencyChipLabel(state.currencies.tripCurrency);
+  const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
+  const { tripCurrency, homeCurrency } = state.currencies;
+  const sameCurrency = tripCurrency === homeCurrency;
+  const homePerTrip = sameCurrency
+    ? 1
+    : state.rates.madPerGbp > 0
+      ? state.rates.madPerGbp
+      : getApproxRate(tripCurrency, homeCurrency);
+
+  const [inputCurrency, setInputCurrency] = useState<'trip' | 'home'>('trip');
+  const activeCurrencyCode =
+    !sameCurrency && inputCurrency === 'home' ? homeCurrency : tripCurrency;
+  const activeCurrencyChip = getCurrencyChipLabel(activeCurrencyCode);
   const amountFieldLabel =
     lang === 'fr'
-      ? `Montant (${tripCurrencyChip}) *`
-      : `Amount (${tripCurrencyChip}) *`;
+      ? `Montant (${activeCurrencyChip}) *`
+      : `Amount (${activeCurrencyChip}) *`;
 
   const initialAssigned = initialExpense
     ? resolveExpensePeople(initialExpense)
@@ -60,6 +76,16 @@ export function ExpenseModal({
     [state.people]
   );
 
+  const parsedAmount = Number(amountGbp.replace(',', '.'));
+  const hasValidAmount =
+    amountGbp.trim() !== '' && Number.isFinite(parsedAmount) && parsedAmount > 0;
+  const convertedPreview =
+    !sameCurrency && hasValidAmount
+      ? inputCurrency === 'home'
+        ? formatCurrencyAmount(parsedAmount / homePerTrip, tripCurrency, locale)
+        : formatCurrencyAmount(parsedAmount * homePerTrip, homeCurrency, locale)
+      : null;
+
   const togglePersonChip = (name: string) => {
     setForAll(false);
     setSelectedPeople((prev) =>
@@ -77,13 +103,15 @@ export function ExpenseModal({
     const numeric = Number(amountGbp.replace(',', '.'));
     if (!title.trim() || Number.isNaN(numeric) || numeric < 0) return;
 
+    const amountInTrip =
+      !sameCurrency && inputCurrency === 'home' ? numeric / homePerTrip : numeric;
     const cleanPeople = forAll ? [] : selectedPeople.filter(Boolean);
 
     onSave({
       dayId,
       title: title.trim(),
       category,
-      amountGbp: Math.round(numeric * 100) / 100,
+      amountGbp: Math.round(amountInTrip * 100) / 100,
       paid,
       paymentMethod: paymentMethod || undefined,
       person: !forAll && cleanPeople.length === 1 ? cleanPeople[0] : undefined,
@@ -169,28 +197,67 @@ export function ExpenseModal({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
+          <div>
+            <div className="mb-1 flex items-center justify-between gap-2">
               <label
                 htmlFor="expense-amount-input"
-                className="mb-1 block text-[11px] font-normal uppercase tracking-wider text-[#5F7067]"
+                className="block text-[11px] font-normal uppercase tracking-wider text-[#5F7067]"
               >
                 {amountFieldLabel}
               </label>
-              <input
-                id="expense-amount-input"
-                type="number"
-                inputMode="decimal"
-                required
-                min="0"
-                step="any"
-                value={amountGbp}
-                onChange={(e) => setAmountGbp(e.target.value)}
-                placeholder="25.00"
-                className="w-full rounded-xl border border-[#ECE7DE] bg-white px-3 py-2.5 font-normal text-[#143B2B] tabular-nums focus:border-[#143B2B] focus:outline-none"
-              />
+              {!sameCurrency && (
+                <div
+                  role="radiogroup"
+                  aria-label={lang === 'fr' ? 'Devise de saisie' : 'Input currency'}
+                  className="inline-flex rounded-lg border border-[#ECE7DE] bg-white p-0.5"
+                >
+                  <button
+                    type="button"
+                    id="expense-currency-trip"
+                    onClick={() => setInputCurrency('trip')}
+                    className={`rounded-md px-2 py-0.5 text-[10.5px] transition ${
+                      inputCurrency === 'trip'
+                        ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
+                        : 'font-light text-[#5F7067] hover:text-[#143B2B]'
+                    }`}
+                  >
+                    {lang === 'fr' ? 'Voyage' : 'Trip'} · {tripCurrency}
+                  </button>
+                  <button
+                    type="button"
+                    id="expense-currency-home"
+                    onClick={() => setInputCurrency('home')}
+                    className={`rounded-md px-2 py-0.5 text-[10.5px] transition ${
+                      inputCurrency === 'home'
+                        ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
+                        : 'font-light text-[#5F7067] hover:text-[#143B2B]'
+                    }`}
+                  >
+                    {lang === 'fr' ? 'Maison' : 'Home'} · {homeCurrency}
+                  </button>
+                </div>
+              )}
             </div>
+            <input
+              id="expense-amount-input"
+              type="number"
+              inputMode="decimal"
+              required
+              min="0"
+              step="any"
+              value={amountGbp}
+              onChange={(e) => setAmountGbp(e.target.value)}
+              placeholder="25.00"
+              className="w-full rounded-xl border border-[#ECE7DE] bg-white px-3 py-2.5 font-normal text-[#143B2B] tabular-nums focus:border-[#143B2B] focus:outline-none"
+            />
+            {convertedPreview && (
+              <p className="mt-1 text-[11px] font-light tabular-nums text-[#5F7067]">
+                ≈ {convertedPreview}
+              </p>
+            )}
+          </div>
 
+          <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label
                 htmlFor="expense-category-input"
@@ -213,9 +280,7 @@ export function ExpenseModal({
                 )}
               </select>
             </div>
-          </div>
 
-          <div>
             <div>
               <label
                 htmlFor="expense-payment-input"

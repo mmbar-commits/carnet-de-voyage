@@ -1,7 +1,11 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Plus, Trash2, X } from 'lucide-react';
-import { formatCurrencyAmount, getCurrencyChipLabel } from '../data/currencies';
+import {
+  formatCurrencyAmount,
+  getApproxRate,
+  getCurrencyChipLabel,
+} from '../data/currencies';
 import {
   getTransportModeLabel,
   isValidTransportMode,
@@ -53,7 +57,16 @@ export function StepModal({
   const { days, state, lang } = useTrip();
   const t = UI_TEXT[lang];
   const tm = t.stepModal;
-  const tripCurrencyChip = getCurrencyChipLabel(state.currencies.tripCurrency);
+  const { tripCurrency, homeCurrency } = state.currencies;
+  const sameCurrency = tripCurrency === homeCurrency;
+  const homePerTrip = sameCurrency
+    ? 1
+    : state.rates.madPerGbp > 0
+      ? state.rates.madPerGbp
+      : getApproxRate(tripCurrency, homeCurrency);
+  const tripCurrencyChip = getCurrencyChipLabel(tripCurrency);
+  const toTripAmount = (amount: number, currency: 'trip' | 'home') =>
+    !sameCurrency && currency === 'home' ? amount / homePerTrip : amount;
 
   const [dayId, setDayId] = useState(initialStep?.dayId ?? defaultDayId);
   const [kind, setKind] = useState<StepKind>(initialStep?.kind ?? 'activite');
@@ -83,12 +96,14 @@ export function StepModal({
   const [costGbp, setCostGbp] = useState(
     typeof initialStep?.costGbp === 'number' ? String(initialStep.costGbp) : ''
   );
+  const [costInputCurrency, setCostInputCurrency] = useState<'trip' | 'home'>('trip');
   const [costNote, setCostNote] = useState(initialStep?.costNote ?? '');
   const [stepExpenses, setStepExpenses] = useState<
     Array<{
       id: string;
       label: string;
       amountStr: string;
+      inputCurrency: 'trip' | 'home';
       forAll: boolean;
       people: string[];
     }>
@@ -97,6 +112,7 @@ export function StepModal({
       id: item.id,
       label: item.label,
       amountStr: String(item.amount),
+      inputCurrency: 'trip',
       forAll: Boolean(item.forAll) || (!item.people || item.people.length === 0),
       people: item.people ? [...item.people] : [],
     }))
@@ -112,10 +128,25 @@ export function StepModal({
     let sum = 0;
     for (const row of stepExpenses) {
       const n = Number(row.amountStr.replace(',', '.'));
-      if (Number.isFinite(n) && n > 0) sum += n;
+      if (Number.isFinite(n) && n > 0) {
+        sum +=
+          !sameCurrency && row.inputCurrency === 'home' ? n / homePerTrip : n;
+      }
     }
     return Math.round(sum * 100) / 100;
-  }, [stepExpenses]);
+  }, [stepExpenses, sameCurrency, homePerTrip]);
+
+  const parsedSingleCost = Number(costGbp.replace(',', '.'));
+  const singleCostPreview =
+    !sameCurrency &&
+    stepExpenses.length === 0 &&
+    costGbp.trim() !== '' &&
+    Number.isFinite(parsedSingleCost) &&
+    parsedSingleCost > 0
+      ? costInputCurrency === 'home'
+        ? formatCurrencyAmount(parsedSingleCost / homePerTrip, tripCurrency, locale)
+        : formatCurrencyAmount(parsedSingleCost * homePerTrip, homeCurrency, locale)
+      : null;
 
   const makeDraftExpenseId = () =>
     `sexp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -130,6 +161,7 @@ export function StepModal({
               id: makeDraftExpenseId(),
               label: '',
               amountStr: String(existingSingle),
+              inputCurrency: costInputCurrency,
               forAll: true,
               people: [],
             },
@@ -137,6 +169,7 @@ export function StepModal({
               id: makeDraftExpenseId(),
               label: '',
               amountStr: '',
+              inputCurrency: 'trip',
               forAll: true,
               people: [],
             },
@@ -149,6 +182,7 @@ export function StepModal({
           id: makeDraftExpenseId(),
           label: '',
           amountStr: '',
+          inputCurrency: 'trip',
           forAll: true,
           people: [],
         },
@@ -271,10 +305,11 @@ export function StepModal({
     for (const row of stepExpenses) {
       const amount = Number(row.amountStr.replace(',', '.'));
       if (!Number.isFinite(amount) || amount <= 0) continue;
+      const amountInTrip = toTripAmount(amount, row.inputCurrency);
       cleanExpenses.push({
         id: row.id,
         label: row.label.trim(),
-        amount: Math.round(amount * 100) / 100,
+        amount: Math.round(amountInTrip * 100) / 100,
         forAll: row.forAll || row.people.length === 0 ? true : undefined,
         people: !row.forAll && row.people.length > 0 ? row.people : undefined,
       });
@@ -284,7 +319,7 @@ export function StepModal({
       cleanExpenses.length > 0
         ? Math.round(cleanExpenses.reduce((sum, item) => sum + item.amount, 0) * 100) / 100
         : typeof parsedCost === 'number' && !Number.isNaN(parsedCost)
-          ? Math.max(0, parsedCost)
+          ? Math.round(Math.max(0, toTripAmount(parsedCost, costInputCurrency)) * 100) / 100
           : undefined;
 
     onSave({
@@ -552,13 +587,45 @@ export function StepModal({
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]">
-                {stepExpenses.length > 0
-                  ? lang === 'fr'
-                    ? `Total auto (${tripCurrencyChip})`
-                    : `Auto total (${tripCurrencyChip})`
-                  : `${tm.costLabel} (${tripCurrencyChip})`}
-              </label>
+              <div className="mb-1 flex items-center justify-between gap-1.5">
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]">
+                  {stepExpenses.length > 0
+                    ? lang === 'fr'
+                      ? `Total auto (${tripCurrencyChip})`
+                      : `Auto total (${tripCurrencyChip})`
+                    : `${tm.costLabel} (${getCurrencyChipLabel(
+                        !sameCurrency && costInputCurrency === 'home'
+                          ? homeCurrency
+                          : tripCurrency
+                      )})`}
+                </label>
+                {stepExpenses.length === 0 && !sameCurrency && (
+                  <div className="inline-flex shrink-0 rounded-md border border-[#E7E2D8] bg-white p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setCostInputCurrency('trip')}
+                      className={`rounded px-1.5 py-0.5 text-[10px] leading-none transition ${
+                        costInputCurrency === 'trip'
+                          ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
+                          : 'font-light text-[#5F7067]'
+                      }`}
+                    >
+                      {tripCurrency}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCostInputCurrency('home')}
+                      className={`rounded px-1.5 py-0.5 text-[10px] leading-none transition ${
+                        costInputCurrency === 'home'
+                          ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
+                          : 'font-light text-[#5F7067]'
+                      }`}
+                    >
+                      {homeCurrency}
+                    </button>
+                  </div>
+                )}
+              </div>
               {stepExpenses.length > 0 ? (
                 <div className="flex h-[38px] items-center justify-between rounded-xl border border-[#DFD8C9] bg-[#F5F1E8] px-3 font-medium tabular-nums text-[#143B2B]">
                   <span>
@@ -574,17 +641,24 @@ export function StepModal({
                   </span>
                 </div>
               ) : (
-                <input
-                  id="step-cost-input"
-                  type="number"
-                  inputMode="decimal"
-                  min="0"
-                  step="any"
-                  value={costGbp}
-                  onChange={(e) => setCostGbp(e.target.value)}
-                  placeholder="0"
-                  className="w-full rounded-xl border border-[#E7E2D8] bg-white px-3 py-2 text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
-                />
+                <>
+                  <input
+                    id="step-cost-input"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="any"
+                    value={costGbp}
+                    onChange={(e) => setCostGbp(e.target.value)}
+                    placeholder="0"
+                    className="w-full rounded-xl border border-[#E7E2D8] bg-white px-3 py-2 text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
+                  />
+                  {singleCostPreview && (
+                    <p className="mt-1 text-[10.5px] font-light tabular-nums text-[#5F7067]">
+                      ≈ {singleCostPreview}
+                    </p>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -620,7 +694,7 @@ export function StepModal({
                     key={row.id}
                     className="space-y-2 rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] p-2.5"
                   >
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       <input
                         type="text"
                         value={row.label}
@@ -654,6 +728,36 @@ export function StepModal({
                         placeholder="0"
                         className="w-20 shrink-0 rounded-lg border border-[#E7E2D8] bg-white px-2 py-1.5 text-right text-[12px] tabular-nums text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
                       />
+                      {!sameCurrency && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setStepExpenses((prev) =>
+                              prev.map((r) =>
+                                r.id === row.id
+                                  ? {
+                                      ...r,
+                                      inputCurrency:
+                                        r.inputCurrency === 'trip' ? 'home' : 'trip',
+                                    }
+                                  : r
+                              )
+                            )
+                          }
+                          title={
+                            lang === 'fr'
+                              ? 'Changer devise voyage / maison'
+                              : 'Switch trip / home currency'
+                          }
+                          className={`shrink-0 rounded-lg border px-1.5 py-1.5 text-[10.5px] font-medium transition ${
+                            row.inputCurrency === 'home'
+                              ? 'border-[#B39258] bg-[#F8F3E9] text-[#83662F]'
+                              : 'border-[#E7E2D8] bg-white text-[#143B2B]'
+                          }`}
+                        >
+                          {row.inputCurrency === 'home' ? homeCurrency : tripCurrency}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleRemoveStepExpense(row.id)}

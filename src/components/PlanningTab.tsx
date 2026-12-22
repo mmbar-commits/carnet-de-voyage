@@ -42,7 +42,7 @@ export function PlanningTab() {
     moveStepToDay,
   } = useTrip();
 
-  const [viewMode, setViewMode] = useState<PlanningViewMode>('day');
+  const [viewMode, setViewMode] = useState<PlanningViewMode>('overview');
   const [overviewActiveDayId, setOverviewActiveDayId] = useState<string>(
     () => selectedDayId || days[0]?.id || ''
   );
@@ -187,22 +187,9 @@ export function PlanningTab() {
 
   return (
     <section id="tab-panel-planning" className="space-y-4">
-      {/* Compact view switcher: Par jour / Tout le voyage */}
+      {/* Compact view switcher: Tout le voyage / Par jour */}
       <div className="pt-2">
         <div className="grid grid-cols-2 gap-1 rounded-2xl border border-[#ECE7DE] bg-white p-1">
-          <button
-            type="button"
-            id="planning-view-day"
-            onClick={() => setViewMode('day')}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-[12px] transition ${
-              viewMode === 'day'
-                ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
-                : 'font-light text-[#5F7067] hover:text-[#143B2B]'
-            }`}
-          >
-            <CalendarDays className="h-3.5 w-3.5 stroke-[1.6]" />
-            <span>{lang === 'fr' ? 'Par jour' : 'By day'}</span>
-          </button>
           <button
             type="button"
             id="planning-view-overview"
@@ -217,6 +204,19 @@ export function PlanningTab() {
             <span>
               {lang === 'fr' ? 'Tout le voyage' : 'Full trip'} ({state.steps.length})
             </span>
+          </button>
+          <button
+            type="button"
+            id="planning-view-day"
+            onClick={() => setViewMode('day')}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-[12px] transition ${
+              viewMode === 'day'
+                ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
+                : 'font-light text-[#5F7067] hover:text-[#143B2B]'
+            }`}
+          >
+            <CalendarDays className="h-3.5 w-3.5 stroke-[1.6]" />
+            <span>{lang === 'fr' ? 'Par jour' : 'By day'}</span>
           </button>
         </div>
       </div>

@@ -566,18 +566,23 @@ export function StepModal({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 items-start gap-2.5">
             <div>
-              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]">
-                {tm.bookingStatusLabel}
-              </label>
+              <div className="mb-1 flex h-6 items-center">
+                <label
+                  htmlFor="step-booking-select"
+                  className="block truncate text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]"
+                >
+                  {tm.bookingStatusLabel}
+                </label>
+              </div>
               <select
                 id="step-booking-select"
                 value={bookingStatus}
                 onChange={(e) =>
                   setBookingStatus(e.target.value as BookingStatus)
                 }
-                className="w-full rounded-xl border border-[#E7E2D8] bg-white px-3 py-2 text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
+                className="h-[38px] w-full rounded-xl border border-[#E7E2D8] bg-white px-3 text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
               >
                 {BOOKING_OPTIONS.map((status) => (
                   <option key={status} value={status}>
@@ -587,17 +592,18 @@ export function StepModal({
               </select>
             </div>
             <div>
-              <div className="mb-1 flex items-center justify-between gap-1.5">
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]">
+              <div className="mb-1 flex h-6 items-center justify-between gap-1.5">
+                <label
+                  htmlFor="step-cost-input"
+                  className="block truncate text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]"
+                >
                   {stepExpenses.length > 0
                     ? lang === 'fr'
                       ? `Total auto (${tripCurrencyChip})`
                       : `Auto total (${tripCurrencyChip})`
-                    : `${tm.costLabel} (${getCurrencyChipLabel(
-                        !sameCurrency && costInputCurrency === 'home'
-                          ? homeCurrency
-                          : tripCurrency
-                      )})`}
+                    : sameCurrency
+                      ? `${tm.costLabel} (${tripCurrencyChip})`
+                      : tm.costLabel}
                 </label>
                 {stepExpenses.length === 0 && !sameCurrency && (
                   <div className="inline-flex shrink-0 rounded-md border border-[#E7E2D8] bg-white p-0.5">
@@ -651,7 +657,7 @@ export function StepModal({
                     value={costGbp}
                     onChange={(e) => setCostGbp(e.target.value)}
                     placeholder="0"
-                    className="w-full rounded-xl border border-[#E7E2D8] bg-white px-3 py-2 text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
+                    className="h-[38px] w-full rounded-xl border border-[#E7E2D8] bg-white px-3 text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
                   />
                   {singleCostPreview && (
                     <p className="mt-1 text-[10.5px] font-light tabular-nums text-[#5F7067]">

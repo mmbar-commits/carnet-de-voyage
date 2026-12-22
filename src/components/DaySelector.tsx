@@ -3,21 +3,31 @@ import { getDayLabel } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
 import { WeatherIcon } from './WeatherBadge';
 
-export function DaySelector() {
+interface DaySelectorProps {
+  activeDayId?: string;
+  onSelectDay?: (dayId: string) => void;
+}
+
+export function DaySelector({ activeDayId, onSelectDay }: DaySelectorProps = {}) {
   const { lang, days, selectedDayId, setSelectedDayId, state, weatherByDay } = useTrip();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const buttonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
+  const currentDayId = activeDayId ?? selectedDayId;
+  const handleSelect = onSelectDay ?? setSelectedDayId;
+
   useEffect(() => {
-    const el = buttonRefs.current[selectedDayId];
-    if (el && scrollRef.current) {
-      el.scrollIntoView({
+    const el = buttonRefs.current[currentDayId];
+    const container = scrollRef.current;
+    if (el && container) {
+      const targetLeft =
+        el.offsetLeft - (container.clientWidth - el.clientWidth) / 2;
+      container.scrollTo({
+        left: Math.max(0, targetLeft),
         behavior: 'smooth',
-        inline: 'center',
-        block: 'nearest',
       });
     }
-  }, [selectedDayId]);
+  }, [currentDayId]);
 
   const hasAnyIndicator = days.some((d) => {
     const dSteps = state.steps.filter((s) => s.dayId === d.id);
@@ -29,16 +39,19 @@ export function DaySelector() {
   });
 
   return (
-    <div className="sticky top-0 z-20 -mx-5 border-b border-[#ECE7DE]/90 bg-[#FAF8F4]/95 px-5 py-2.5 backdrop-blur-md">
+    <div
+      id="day-selector-sticky"
+      className="sticky top-0 z-20 -mx-5 border-b border-[#ECE7DE]/90 bg-[#FAF8F4]/95 px-5 py-2.5 backdrop-blur-md"
+    >
       <div
         ref={scrollRef}
         id="day-selector-strip"
         role="tablist"
         aria-label={`${days.length}-day selector`}
-        className="no-scrollbar flex gap-2 overflow-x-auto"
+        className="no-scrollbar relative flex gap-2 overflow-x-auto"
       >
         {days.map((day) => {
-          const isSelected = day.id === selectedDayId;
+          const isSelected = day.id === currentDayId;
           const daySteps = state.steps.filter((s) => s.dayId === day.id);
           const allDone = daySteps.length > 0 && daySteps.every((s) => s.done);
           const lbl = getDayLabel(day, lang);
@@ -54,7 +67,7 @@ export function DaySelector() {
               role="tab"
               aria-selected={isSelected}
               type="button"
-              onClick={() => setSelectedDayId(day.id)}
+              onClick={() => handleSelect(day.id)}
               className={`relative flex min-w-[62px] shrink-0 flex-col items-center rounded-xl border px-2 transition-all ${
                 hasAnyIndicator ? 'py-1.5' : 'py-2'
               } ${

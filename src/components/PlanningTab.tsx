@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
@@ -43,8 +43,14 @@ export function PlanningTab() {
   } = useTrip();
 
   const [viewMode, setViewMode] = useState<PlanningViewMode>('day');
+  const [overviewActiveDayId, setOverviewActiveDayId] = useState<string>(
+    () => selectedDayId || days[0]?.id || ''
+  );
   const [modalOpen, setModalOpen] = useState(false);
   const [editingStep, setEditingStep] = useState<TripStep | undefined>(undefined);
+
+  const overviewDayRefs = useRef<Record<string, HTMLElement | null>>({});
+  const programmaticScrollUntilRef = useRef<number>(0);
 
   const t = UI_TEXT[lang];
   const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
@@ -80,6 +86,86 @@ export function PlanningTab() {
   }, [days, state.steps]);
 
   const doneCount = daySteps.filter((s) => s.done).length;
+
+  const scrollToOverviewDay = useCallback(
+    (dayId: string) => {
+      setOverviewActiveDayId(dayId);
+      setSelectedDayId(dayId);
+      programmaticScrollUntilRef.current = Date.now() + 550;
+
+      const container = document.getElementById('app-scroll-container');
+      const el = overviewDayRefs.current[dayId];
+      if (!container || !el) return;
+
+      const stickyHeight =
+        document.getElementById('day-selector-sticky')?.getBoundingClientRect().height ?? 76;
+      const containerRect = container.getBoundingClientRect();
+      const elRect = el.getBoundingClientRect();
+      const targetScrollTop =
+        container.scrollTop + (elRect.top - containerRect.top) - stickyHeight - 12;
+
+      container.scrollTo({
+        top: Math.max(0, targetScrollTop),
+        behavior: 'smooth',
+      });
+    },
+    [setSelectedDayId]
+  );
+
+  useEffect(() => {
+    if (viewMode !== 'overview' || days.length === 0) return;
+
+    const container = document.getElementById('app-scroll-container');
+    if (!container) return;
+
+    let rafId: number | null = null;
+
+    const computeActiveDay = () => {
+      rafId = null;
+      if (Date.now() < programmaticScrollUntilRef.current) return;
+
+      const containerRect = container.getBoundingClientRect();
+      const stickyHeight =
+        document.getElementById('day-selector-sticky')?.getBoundingClientRect().height ?? 76;
+      const triggerY = containerRect.top + stickyHeight + 28;
+
+      const isAtBottom =
+        container.scrollTop + container.clientHeight >= container.scrollHeight - 4;
+      if (isAtBottom && container.scrollTop > 0) {
+        const lastDay = days[days.length - 1];
+        const lastEl = overviewDayRefs.current[lastDay.id];
+        if (lastEl && lastEl.getBoundingClientRect().top < containerRect.bottom) {
+          setOverviewActiveDayId((prev) => (prev === lastDay.id ? prev : lastDay.id));
+          return;
+        }
+      }
+
+      let activeId = days[0].id;
+      for (const d of days) {
+        const el = overviewDayRefs.current[d.id];
+        if (!el) continue;
+        if (el.getBoundingClientRect().top <= triggerY) {
+          activeId = d.id;
+        } else {
+          break;
+        }
+      }
+
+      setOverviewActiveDayId((prev) => (prev === activeId ? prev : activeId));
+    };
+
+    const handleScroll = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(computeActiveDay);
+    };
+
+    computeActiveDay();
+    container.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      container.removeEventListener('scroll', handleScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [viewMode, days]);
 
   const openDayInDetail = (dayId: string) => {
     setSelectedDayId(dayId);
@@ -122,6 +208,11 @@ export function PlanningTab() {
         </div>
       </div>
 
+      <DaySelector
+        activeDayId={viewMode === 'overview' ? overviewActiveDayId : selectedDayId}
+        onSelectDay={viewMode === 'overview' ? scrollToOverviewDay : setSelectedDayId}
+      />
+
       {viewMode === 'overview' ? (
         <div id="planning-full-overview" className="space-y-3.5">
           <div className="flex items-baseline justify-between gap-2 px-0.5">
@@ -141,6 +232,9 @@ export function PlanningTab() {
             return (
               <article
                 key={d.id}
+                ref={(node) => {
+                  overviewDayRefs.current[d.id] = node;
+                }}
                 id={`overview-day-${d.id}`}
                 className="ivy-card overflow-hidden rounded-2xl"
               >
@@ -266,8 +360,6 @@ export function PlanningTab() {
         </div>
       ) : (
         <>
-          <DaySelector />
-
           <div className="pt-1">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-normal uppercase tracking-[0.16em] text-[#B39258]">

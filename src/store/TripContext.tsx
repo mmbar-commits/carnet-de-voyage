@@ -2326,10 +2326,36 @@ export function TripProvider({ children }: { children: ReactNode }) {
   const deleteExpense = useCallback(
     (expenseId: string) => {
       const existing = bundleRef.current.state.expenses.find((e) => e.id === expenseId);
-      mutate((prev) => ({
-        ...prev,
-        expenses: prev.expenses.filter((e) => e.id !== expenseId),
-      }));
+      mutate((prev) => {
+        const target = prev.expenses.find((e) => e.id === expenseId);
+        const nextExpenses = prev.expenses.filter((e) => e.id !== expenseId);
+        if (!target?.linkedStepId) {
+          return { ...prev, expenses: nextExpenses };
+        }
+        const nextSteps = prev.steps.map((step) => {
+          if (step.id !== target.linkedStepId) return step;
+          if (target.linkedStepExpenseId && step.expenses && step.expenses.length > 0) {
+            const remaining = step.expenses.filter(
+              (item) => item.id !== target.linkedStepExpenseId
+            );
+            const nextCost =
+              remaining.length > 0
+                ? Math.round(remaining.reduce((sum, item) => sum + item.amount, 0) * 100) / 100
+                : undefined;
+            return {
+              ...step,
+              expenses: remaining.length > 0 ? remaining : undefined,
+              costGbp: nextCost,
+            };
+          }
+          return { ...step, costGbp: undefined, expenses: undefined };
+        });
+        return {
+          ...prev,
+          steps: nextSteps,
+          expenses: nextExpenses,
+        };
+      });
       if (existing) {
         notifyTripChange({
           changeSummaryFr: `a supprimé la dépense « ${existing.title} »`,

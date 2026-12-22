@@ -14,6 +14,7 @@ import {
 } from '../data/tripFactory';
 import type {
   ExchangeRates,
+  Expense,
   Language,
   LanguagePreference,
   PracticalNote,
@@ -390,6 +391,88 @@ export function migrateTripState(
           (item.kind === 'activite' || item.kind === 'repas')
       )
     : [];
+
+  // Auto-reconcile any Planning step cost/itemized expenses missing from Budget
+  // (uses deterministic IDs so repeated loads across devices never duplicate).
+  if (steps.length > 0) {
+    let reconciled: Expense[] | null = null;
+    const ensureList = () => {
+      if (!reconciled) reconciled = [...expenses];
+      return reconciled;
+    };
+
+    for (const step of steps) {
+      const linkedCategory: Expense['category'] =
+        step.kind === 'transport'
+          ? 'transports'
+          : step.kind === 'repas'
+            ? 'repas'
+            : 'activites';
+      const cleanItems = (step.expenses ?? []).filter(
+        (item) =>
+          typeof item.amount === 'number' &&
+          !Number.isNaN(item.amount) &&
+          item.amount > 0
+      );
+
+      if (cleanItems.length > 0) {
+        for (const item of cleanItems) {
+          const current = reconciled ?? expenses;
+          const alreadyLinked = current.some(
+            (e) => e.linkedStepId === step.id && e.linkedStepExpenseId === item.id
+          );
+          if (alreadyLinked) continue;
+          const forAll = Boolean(item.forAll);
+          const assignedPeople = forAll ? undefined : item.people?.filter(Boolean);
+          const title = item.label.trim()
+            ? `${step.title} — ${item.label.trim()}`
+            : step.title;
+          ensureList().push({
+            id: `exp-sync-${step.id}-${item.id}`,
+            dayId: step.dayId,
+            title,
+            category: linkedCategory,
+            amountGbp: Math.round(item.amount * 100) / 100,
+            paid: step.bookingStatus === 'reserve' || Boolean(step.done),
+            person: !forAll && assignedPeople?.length === 1 ? assignedPeople[0] : undefined,
+            people:
+              !forAll && assignedPeople && assignedPeople.length > 0
+                ? assignedPeople
+                : undefined,
+            forAll: forAll || undefined,
+            note: step.costNote || 'Lié au Planning',
+            linkedStepId: step.id,
+            linkedStepExpenseId: item.id,
+          });
+        }
+      } else if (typeof step.costGbp === 'number' && step.costGbp > 0) {
+        const current = reconciled ?? expenses;
+        const alreadyLinked = current.some((e) => e.linkedStepId === step.id);
+        const sameManual = current.some(
+          (e) =>
+            e.dayId === step.dayId &&
+            e.title.trim().toLowerCase() === step.title.trim().toLowerCase() &&
+            Math.abs(e.amountGbp - step.costGbp!) < 0.01
+        );
+        if (!alreadyLinked && !sameManual) {
+          ensureList().push({
+            id: `exp-sync-${step.id}`,
+            dayId: step.dayId,
+            title: step.title,
+            category: linkedCategory,
+            amountGbp: Math.round(step.costGbp * 100) / 100,
+            paid: step.bookingStatus === 'reserve' || Boolean(step.done),
+            note: step.costNote || 'Lié au Planning',
+            linkedStepId: step.id,
+          });
+        }
+      }
+    }
+
+    if (reconciled) {
+      expenses = reconciled;
+    }
+  }
 
   return {
     ...(isLondon ? createDefaultState() : {}),

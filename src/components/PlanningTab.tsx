@@ -179,7 +179,55 @@ export function PlanningTab() {
     };
   }, [viewMode, days, todayIso, scrollToOverviewDay]);
 
-  const openDayInDetail = (dayId: string) => {
+  const pendingScrollStepIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (viewMode !== 'day') return;
+    const stepId = pendingScrollStepIdRef.current;
+    if (!stepId) return;
+    pendingScrollStepIdRef.current = null;
+
+    let raf1 = 0;
+    let raf2 = 0;
+    let highlightTimer: number | undefined;
+
+    raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        const container = document.getElementById('app-scroll-container');
+        const el = document.getElementById(`step-card-${stepId}`);
+        if (!el) return;
+
+        if (container) {
+          const stickyHeight =
+            document.getElementById('day-selector-sticky')?.getBoundingClientRect().height ?? 76;
+          const containerRect = container.getBoundingClientRect();
+          const elRect = el.getBoundingClientRect();
+          const targetScrollTop =
+            container.scrollTop + (elRect.top - containerRect.top) - stickyHeight - 16;
+          container.scrollTo({
+            top: Math.max(0, targetScrollTop),
+            behavior: 'smooth',
+          });
+        } else {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+
+        el.classList.add('ring-2', 'ring-[#B39258]/70');
+        highlightTimer = window.setTimeout(() => {
+          el.classList.remove('ring-2', 'ring-[#B39258]/70');
+        }, 1400);
+      });
+    });
+
+    return () => {
+      if (raf1) window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
+      if (highlightTimer) window.clearTimeout(highlightTimer);
+    };
+  }, [viewMode, selectedDayId]);
+
+  const openDayInDetail = (dayId: string, stepId?: string) => {
+    pendingScrollStepIdRef.current = stepId ?? null;
     setSelectedDayId(dayId);
     setViewMode('day');
   };
@@ -298,7 +346,7 @@ export function PlanningTab() {
                         <li key={step.id}>
                           <button
                             type="button"
-                            onClick={() => openDayInDetail(d.id)}
+                            onClick={() => openDayInDetail(d.id, step.id)}
                             className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left transition hover:bg-[#FAF8F4]"
                           >
                             <span

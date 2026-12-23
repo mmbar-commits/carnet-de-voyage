@@ -56,7 +56,15 @@ import {
   deletePushSubscriptionRemote,
   isSupabaseConfigured,
   savePushSubscriptionRemote,
+  sendTestPushNotificationRemote,
 } from '../store/sync';
+
+const DEVELOPER_EMAILS: string[] = String(
+  import.meta.env.VITE_DEVELOPER_EMAIL ?? ''
+)
+  .split(',')
+  .map((e) => e.trim().toLowerCase())
+  .filter(Boolean);
 import type {
   ChecklistItem,
   CurrencyCode,
@@ -224,6 +232,11 @@ export function InfosTab() {
     NotificationPermission | 'unsupported'
   >(() => getNotificationPermission());
   const [pushError, setPushError] = useState<string | null>(null);
+  const [pushTestBusy, setPushTestBusy] = useState(false);
+  const [pushTestStatus, setPushTestStatus] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [devicePlatform] = useState<DevicePlatform>(() => detectDevicePlatform());
@@ -235,6 +248,10 @@ export function InfosTab() {
   const supabaseReady = isSupabaseConfigured();
   const pushSupported = isPushSupported();
   const iosNeedsInstallForPush = isIosBrowserNotStandalone();
+  const isDeveloperAccount = Boolean(
+    authUser?.email &&
+      DEVELOPER_EMAILS.includes(authUser.email.trim().toLowerCase())
+  );
 
   useEffect(() => {
     if (!pushSupported) return;
@@ -287,6 +304,61 @@ export function InfosTab() {
       }
     } finally {
       setPushBusy(false);
+    }
+  };
+
+  const handleTestPush = async () => {
+    if (pushTestBusy || !authUser) return;
+    setPushTestBusy(true);
+    setPushTestStatus(null);
+    try {
+      const localSub = await getExistingPushSubscription();
+      if (!localSub) {
+        setPushTestStatus({
+          ok: false,
+          message:
+            lang === 'fr'
+              ? 'Aucun abonnement Web Push actif sur cet appareil. Désactivez puis réactivez les notifications.'
+              : 'No active Web Push subscription on this device. Toggle notifications off and back on.',
+        });
+        return;
+      }
+      if (supabaseReady) {
+        await savePushSubscriptionRemote(authUser, localSub);
+      }
+      const res = await sendTestPushNotificationRemote(lang);
+      if (res.error) {
+        setPushTestStatus({ ok: false, message: `Erreur : ${res.error}` });
+      } else if (res.skipped) {
+        setPushTestStatus({ ok: false, message: `Ignoré : ${res.skipped}` });
+      } else if (res.sent > 0) {
+        setPushTestStatus({
+          ok: true,
+          message:
+            lang === 'fr'
+              ? `✓ Notification test envoyée (${res.sent}/${res.total} appareil${res.total > 1 ? 's' : ''}). Si elle n’apparaît pas, vérifiez le mode Ne pas déranger et les permissions Android.`
+              : `✓ Test notification sent (${res.sent}/${res.total} device${res.total > 1 ? 's' : ''}). If not shown, check Do Not Disturb and OS permissions.`,
+        });
+      } else {
+        const detail =
+          res.errors && res.errors.length > 0
+            ? res.errors.join(' · ')
+            : res.reason || 'aucun appareil joint';
+        setPushTestStatus({
+          ok: false,
+          message:
+            lang === 'fr'
+              ? `Échec d’envoi (0/${res.total}) : ${detail}`
+              : `Send failed (0/${res.total}): ${detail}`,
+        });
+      }
+    } catch (err: unknown) {
+      setPushTestStatus({
+        ok: false,
+        message: err instanceof Error ? err.message : 'Erreur inconnue',
+      });
+    } finally {
+      setPushTestBusy(false);
     }
   };
 
@@ -2524,6 +2596,41 @@ export function InfosTab() {
                   >
                     {pushError}
                   </p>
+                )}
+
+                {isDeveloperAccount && pushEnabled && (
+                  <div className="space-y-2 border-t border-[#F2EDE4] pt-2.5">
+                    <button
+                      type="button"
+                      id="infos-test-push-btn"
+                      disabled={pushTestBusy}
+                      onClick={() => void handleTestPush()}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#D8CEBE] bg-[#FAF8F4] py-2 text-[12px] font-normal text-[#143B2B] transition hover:border-[#B39258] disabled:opacity-50"
+                    >
+                      <Bell className="h-3.5 w-3.5 stroke-[1.6] text-[#B39258]" />
+                      <span>
+                        {pushTestBusy
+                          ? lang === 'fr'
+                            ? 'Envoi du test…'
+                            : 'Sending test…'
+                          : lang === 'fr'
+                            ? 'Tester les notifications (dev)'
+                            : 'Test notifications (dev)'}
+                      </span>
+                    </button>
+                    {pushTestStatus && (
+                      <p
+                        id="infos-push-test-status"
+                        className={`rounded-xl px-3 py-2 text-[11.5px] leading-snug ${
+                          pushTestStatus.ok
+                            ? 'bg-[#EEF5F1] text-[#143B2B]'
+                            : 'bg-[#FCF5F5] text-[#7C2D36]'
+                        }`}
+                      >
+                        {pushTestStatus.message}
+                      </p>
+                    )}
+                  </div>
                 )}
               </div>
             )}

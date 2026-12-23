@@ -13,7 +13,7 @@ const CORS_HEADERS: Record<string, string> = {
 };
 
 interface NotifyBody {
-  event?: 'invite' | 'step_added' | 'flight_saved' | 'trip_updated';
+  event?: 'invite' | 'step_added' | 'flight_saved' | 'trip_updated' | 'test_push';
   familyCode?: string;
   tripTitle?: string;
   // For "invite"
@@ -84,9 +84,10 @@ async function dispatchPushBatch(
   adminClient: ReturnType<typeof createClient>,
   rows: PushSubRow[],
   payload: string
-): Promise<{ sent: number; total: number; pruned: number }> {
+): Promise<{ sent: number; total: number; pruned: number; errors: string[] }> {
   let sent = 0;
   const expiredIds: string[] = [];
+  const errors: string[] = [];
 
   for (const sub of rows) {
     try {
@@ -106,6 +107,13 @@ async function dispatchPushBatch(
         typeof err === 'object' && err !== null && 'statusCode' in err
           ? Number((err as { statusCode?: number }).statusCode)
           : 0;
+      const errBody =
+        typeof err === 'object' && err !== null && 'body' in err
+          ? String((err as { body?: unknown }).body ?? '').slice(0, 120)
+          : err instanceof Error
+            ? err.message
+            : 'Unknown error';
+      errors.push(statusCode ? `HTTP ${statusCode}: ${errBody}` : errBody);
       if (statusCode === 404 || statusCode === 410) {
         expiredIds.push(sub.id);
       }
@@ -116,7 +124,7 @@ async function dispatchPushBatch(
     await adminClient.from('push_subscriptions').delete().in('id', expiredIds);
   }
 
-  return { sent, total: rows.length, pruned: expiredIds.length };
+  return { sent, total: rows.length, pruned: expiredIds.length, errors };
 }
 
 async function getOtherMemberSubscriptions(
@@ -208,14 +216,15 @@ Deno.serve(async (req: Request) => {
   const eventType =
     body.event === 'step_added' ||
     body.event === 'flight_saved' ||
-    body.event === 'trip_updated'
+    body.event === 'trip_updated' ||
+    body.event === 'test_push'
       ? body.event
       : 'invite';
   const familyCode = (body.familyCode ?? '').trim().toUpperCase();
   const tripTitle = (body.tripTitle ?? '').trim() || familyCode;
   const lang = body.language === 'en' ? 'en' : 'fr';
 
-  if (!familyCode) {
+  if (eventType !== 'test_push' && !familyCode) {
     return jsonResponse({ error: 'familyCode is required' }, 400);
   }
 
@@ -235,6 +244,41 @@ Deno.serve(async (req: Request) => {
   const callerId = userData.user.id;
   const callerEmail = (userData.user.email || '').trim().toLowerCase();
   const actorName = formatActorName(userData.user);
+
+  // -------------------------------------------------------------------------
+  // Case 0: Self-test push (developer diagnostic) -> caller's own devices only
+  // -------------------------------------------------------------------------
+  if (eventType === 'test_push') {
+    const { data: subs, error: subsErr } = await adminClient
+      .from('push_subscriptions')
+      .select('id, endpoint, p256dh, auth')
+      .or(`user_id.eq.${callerId},email.eq.${callerEmail}`);
+
+    if (subsErr) {
+      return jsonResponse({ sent: 0, total: 0, error: subsErr.message }, 500);
+    }
+
+    const rows = (subs ?? []) as PushSubRow[];
+    if (rows.length === 0) {
+      return jsonResponse(
+        { sent: 0, total: 0, reason: 'no_subscriptions' },
+        200
+      );
+    }
+
+    const payload = JSON.stringify({
+      title: lang === 'en' ? 'Carnet de Voyage · Test' : 'Carnet de Voyage · Test',
+      body:
+        lang === 'en'
+          ? 'Push notifications are working on this device!'
+          : 'Les notifications push fonctionnent bien sur cet appareil !',
+      url: 'https://mmbar-commits.github.io/carnet-de-voyage/',
+      tag: `test-push-${Date.now()}`,
+    });
+
+    const stats = await dispatchPushBatch(adminClient, rows, payload);
+    return jsonResponse(stats, 200);
+  }
 
   // -------------------------------------------------------------------------
   // Case 1: New step added to Planning -> notify all other trip members

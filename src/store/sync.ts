@@ -936,6 +936,41 @@ export async function sendTripUpdatedNotificationRemote(payload: {
   }
 }
 
+export interface TestPushResult {
+  sent: number;
+  total: number;
+  pruned?: number;
+  skipped?: string;
+  reason?: string;
+  error?: string;
+  errors?: string[];
+}
+
+export async function sendTestPushNotificationRemote(
+  language: 'fr' | 'en'
+): Promise<TestPushResult> {
+  const client = await getSupabaseClient();
+  if (!client) {
+    return { sent: 0, total: 0, error: 'Supabase non configuré' };
+  }
+  const { data, error } = await client.functions.invoke('notify-invite', {
+    body: { event: 'test_push', language },
+  });
+  if (error) {
+    return { sent: 0, total: 0, error: error.message || 'Erreur Edge Function' };
+  }
+  const parsed = (data ?? {}) as Partial<TestPushResult>;
+  return {
+    sent: typeof parsed.sent === 'number' ? parsed.sent : 0,
+    total: typeof parsed.total === 'number' ? parsed.total : 0,
+    pruned: parsed.pruned,
+    skipped: parsed.skipped,
+    reason: parsed.reason,
+    error: parsed.error,
+    errors: parsed.errors,
+  };
+}
+
 export function subscribeToMyInvites(
   authUser: AuthUser,
   onNewInvite: (familyCode: string) => void

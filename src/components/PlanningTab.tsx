@@ -305,20 +305,34 @@ export function PlanningTab() {
                               {step.timeStart}
                             </span>
 
-                            <span className="flex h-5 w-5 shrink-0 items-center justify-center">
-                              {step.done ? (
-                                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#143B2B] text-[#FAF8F4]">
-                                  <Check className="h-2.5 w-2.5 stroke-[2.4]" />
-                                </span>
-                              ) : isMeal ? (
-                                <UtensilsCrossed className="h-3.5 w-3.5 stroke-[1.6] text-[#B39258]" />
+                            <span className="relative flex h-5 w-5 shrink-0 items-center justify-center">
+                              {isMeal ? (
+                                <UtensilsCrossed
+                                  className={`h-3.5 w-3.5 stroke-[1.6] text-[#B39258] ${
+                                    step.done ? 'opacity-65' : ''
+                                  }`}
+                                />
                               ) : isTransport ? (
                                 <TransportModeIcon
                                   mode={transportMode}
-                                  className="h-3.5 w-3.5 stroke-[1.6] text-[#3D594B]"
+                                  className={`h-3.5 w-3.5 stroke-[1.6] text-[#3D594B] ${
+                                    step.done ? 'opacity-65' : ''
+                                  }`}
                                 />
                               ) : (
-                                <span className="h-1.5 w-1.5 rounded-full bg-[#143B2B]/60" />
+                                <span
+                                  className={`h-1.5 w-1.5 rounded-full bg-[#143B2B]/60 ${
+                                    step.done ? 'opacity-65' : ''
+                                  }`}
+                                />
+                              )}
+                              {step.done && (
+                                <span
+                                  aria-label={lang === 'fr' ? 'Terminé' : 'Done'}
+                                  className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center rounded-full bg-[#143B2B] text-[#FAF8F4] ring-[1.5px] ring-white"
+                                >
+                                  <Check className="h-2 w-2 stroke-[2.8]" />
+                                </span>
                               )}
                             </span>
 

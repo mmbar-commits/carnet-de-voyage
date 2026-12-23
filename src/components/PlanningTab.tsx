@@ -348,17 +348,29 @@ export function PlanningTab() {
                               >
                                 {step.title}
                               </p>
-                              {step.location &&
+                              {((step.location &&
                                 step.location.toLowerCase() !==
-                                  state.meta.destination.toLowerCase() && (
-                                  <p
-                                    className={`truncate text-[11px] font-light ${
-                                      step.done ? 'text-[#A3AEA8]' : 'text-[#5F7067]'
-                                    }`}
-                                  >
-                                    {step.location}
-                                  </p>
-                                )}
+                                  state.meta.destination.toLowerCase()) ||
+                                (step.participants && step.participants.length > 0)) && (
+                                <p
+                                  className={`truncate text-[11px] font-light ${
+                                    step.done ? 'text-[#A3AEA8]' : 'text-[#5F7067]'
+                                  }`}
+                                >
+                                  {[
+                                    step.location &&
+                                    step.location.toLowerCase() !==
+                                      state.meta.destination.toLowerCase()
+                                      ? step.location
+                                      : null,
+                                    step.participants && step.participants.length > 0
+                                      ? step.participants.join(', ')
+                                      : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </p>
+                              )}
                             </div>
 
                             <div className="flex shrink-0 items-center gap-1.5">

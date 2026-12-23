@@ -1942,6 +1942,8 @@ export function TripProvider({ children }: { children: ReactNode }) {
             });
           }
         } else if (typeof newStep.costGbp === 'number' && newStep.costGbp > 0) {
+          const stepParts = newStep.participants?.filter(Boolean);
+          const hasSpecificParts = Boolean(stepParts && stepParts.length > 0);
           nextExpenses.push({
             id: generateId('exp'),
             dayId: newStep.dayId,
@@ -1949,6 +1951,9 @@ export function TripProvider({ children }: { children: ReactNode }) {
             category: linkedCategory,
             amountGbp: newStep.costGbp,
             paid: newStep.bookingStatus === 'reserve' || Boolean(newStep.done),
+            person: hasSpecificParts && stepParts!.length === 1 ? stepParts![0] : undefined,
+            people: hasSpecificParts ? stepParts : undefined,
+            forAll: hasSpecificParts ? undefined : true,
             note: newStep.costNote || 'Ajouté depuis le Planning',
             linkedStepId: newStepId,
             isTowerHamletsBenefit: newStep.isTowerHamletsBenefit,
@@ -2064,6 +2069,19 @@ export function TripProvider({ children }: { children: ReactNode }) {
           );
           const otherExpenses = prev.expenses.filter((e) => e.linkedStepId !== stepId);
           if (typeof updatedStep.costGbp === 'number' && updatedStep.costGbp > 0) {
+            const stepParts = updatedStep.participants?.filter(Boolean);
+            const hasSpecificParts = Boolean(stepParts && stepParts.length > 0);
+            const participantsPatch =
+              'participants' in patch
+                ? {
+                    person:
+                      hasSpecificParts && stepParts!.length === 1
+                        ? stepParts![0]
+                        : undefined,
+                    people: hasSpecificParts ? stepParts : undefined,
+                    forAll: hasSpecificParts ? undefined : true,
+                  }
+                : {};
             nextExpenses = [
               ...otherExpenses,
               singleLinked
@@ -2074,6 +2092,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
                     category: linkedCategory,
                     amountGbp: updatedStep.costGbp,
                     paid: Boolean(updatedStep.done) || singleLinked.paid,
+                    ...participantsPatch,
                     note: updatedStep.costNote ?? singleLinked.note,
                   }
                 : {
@@ -2083,6 +2102,12 @@ export function TripProvider({ children }: { children: ReactNode }) {
                     category: linkedCategory,
                     amountGbp: updatedStep.costGbp,
                     paid: updatedStep.bookingStatus === 'reserve' || Boolean(updatedStep.done),
+                    person:
+                      hasSpecificParts && stepParts!.length === 1
+                        ? stepParts![0]
+                        : undefined,
+                    people: hasSpecificParts ? stepParts : undefined,
+                    forAll: hasSpecificParts ? undefined : true,
                     note: updatedStep.costNote || 'Lié au Planning',
                     linkedStepId: stepId,
                   },

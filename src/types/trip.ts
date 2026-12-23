@@ -92,6 +92,7 @@ export interface TripStep {
   fullPriceGbp?: number;
   tags?: ActivityTag[];
   bonusActivityId?: string;
+  participants?: string[];
 }
 
 export interface DayRouteStop {

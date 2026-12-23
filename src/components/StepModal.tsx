@@ -119,6 +119,12 @@ export function StepModal({
   );
   const [costInputCurrency, setCostInputCurrency] = useState<'trip' | 'home'>('trip');
   const [costNote, setCostNote] = useState(initialStep?.costNote ?? '');
+  const [allParticipants, setAllParticipants] = useState<boolean>(
+    () => !(initialStep?.participants && initialStep.participants.length > 0)
+  );
+  const [participants, setParticipants] = useState<string[]>(() =>
+    initialStep?.participants ? [...initialStep.participants] : []
+  );
   const [stepExpenses, setStepExpenses] = useState<
     Array<{
       id: string;
@@ -146,6 +152,33 @@ export function StepModal({
     () => getIndividualTravelers(state.people),
     [state.people]
   );
+
+  const handleSelectAllParticipants = () => {
+    setAllParticipants(true);
+    setParticipants([]);
+  };
+
+  const handleToggleParticipant = (personName: string) => {
+    setAllParticipants(false);
+    setParticipants((prev) => {
+      const next = prev.includes(personName)
+        ? prev.filter((p) => p !== personName)
+        : [...prev, personName];
+      if (next.length === 0) {
+        setAllParticipants(true);
+        return [];
+      }
+      if (
+        individualTravelers.length > 0 &&
+        next.length === individualTravelers.length &&
+        individualTravelers.every((tName) => next.includes(tName))
+      ) {
+        setAllParticipants(true);
+        return [];
+      }
+      return next;
+    });
+  };
 
   const itemizedTotal = useMemo(() => {
     let sum = 0;
@@ -176,6 +209,8 @@ export function StepModal({
 
   const handleAddStepExpense = () => {
     const defaultCat = defaultCategoryForKind(kind);
+    const defaultForAll = allParticipants || participants.length === 0;
+    const defaultPeople = defaultForAll ? [] : [...participants];
     setStepExpenses((prev) => {
       if (prev.length === 0) {
         const existingSingle = Number(costGbp.replace(',', '.'));
@@ -187,8 +222,8 @@ export function StepModal({
               amountStr: String(existingSingle),
               inputCurrency: costInputCurrency,
               category: defaultCat,
-              forAll: true,
-              people: [],
+              forAll: defaultForAll,
+              people: defaultPeople,
             },
             {
               id: makeDraftExpenseId(),
@@ -196,8 +231,8 @@ export function StepModal({
               amountStr: '',
               inputCurrency: 'trip',
               category: defaultCat,
-              forAll: true,
-              people: [],
+              forAll: defaultForAll,
+              people: defaultPeople,
             },
           ];
         }
@@ -210,8 +245,8 @@ export function StepModal({
           amountStr: '',
           inputCurrency: 'trip',
           category: defaultCat,
-          forAll: true,
-          people: [],
+          forAll: defaultForAll,
+          people: defaultPeople,
         },
       ];
     });
@@ -382,6 +417,8 @@ export function StepModal({
       fullPriceGbp: initialStep?.fullPriceGbp,
       tags: initialStep?.tags,
       bonusActivityId: initialStep?.bonusActivityId,
+      participants:
+        !allParticipants && participants.length > 0 ? participants : undefined,
     });
     onClose();
   };
@@ -593,6 +630,67 @@ export function StepModal({
               className="w-full rounded-xl border border-[#E7E2D8] bg-white px-3 py-2 text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
             />
           </div>
+
+          {individualTravelers.length > 0 && (
+            <div id="step-participants-selector">
+              <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]">
+                {lang === 'fr' ? 'Participants' : 'Participants'}
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  id="step-participants-all"
+                  aria-pressed={allParticipants}
+                  onClick={handleSelectAllParticipants}
+                  className={`rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition ${
+                    allParticipants
+                      ? 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
+                      : 'border-[#E7E2D8] bg-white text-[#4C6358] hover:border-[#143B2B]/40'
+                  }`}
+                >
+                  {lang === 'fr' ? 'Tous les voyageurs' : 'All travelers'}
+                </button>
+                {individualTravelers.map((personName) => {
+                  const selected =
+                    !allParticipants && participants.includes(personName);
+                  return (
+                    <button
+                      key={personName}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => handleToggleParticipant(personName)}
+                      className={`rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition ${
+                        selected
+                          ? 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
+                          : 'border-[#E7E2D8] bg-white text-[#4C6358] hover:border-[#143B2B]/40'
+                      }`}
+                    >
+                      {personName}
+                    </button>
+                  );
+                })}
+                {(state.externalPeople ?? []).map((extName) => {
+                  const selected =
+                    !allParticipants && participants.includes(extName);
+                  return (
+                    <button
+                      key={`ext-${extName}`}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => handleToggleParticipant(extName)}
+                      className={`rounded-full border border-dashed px-2.5 py-1 text-[11.5px] font-medium transition ${
+                        selected
+                          ? 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
+                          : 'border-[#D8CEBE] bg-[#FAF8F4] text-[#5F7067] hover:border-[#143B2B]/40'
+                      }`}
+                    >
+                      {extName}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 items-start gap-2.5">
             <div>

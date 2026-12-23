@@ -9,6 +9,7 @@ import {
   Navigation,
   Pencil,
   TrainFront,
+  Users,
   UtensilsCrossed,
 } from 'lucide-react';
 import { formatCurrencyAmount } from '../data/currencies';
@@ -202,6 +203,19 @@ export function StepCard({
               }`}
             >
               TH £1
+            </span>
+          )}
+
+          {step.participants && step.participants.length > 0 && (
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
+                step.done
+                  ? 'bg-[#F2F4F2] text-[#8A9690]'
+                  : 'bg-[#F4F0E8] text-[#5F7067]'
+              }`}
+            >
+              <Users className="h-2.5 w-2.5 shrink-0 stroke-[1.7]" />
+              <span>{step.participants.join(', ')}</span>
             </span>
           )}
         </div>

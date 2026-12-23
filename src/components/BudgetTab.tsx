@@ -638,6 +638,10 @@ export function BudgetTab() {
         const isOverBudget = hasBudgetGoal && totals.total > budgetGoal;
         const paidPctRef =
           referenceTotal > 0 ? Math.round((totals.paid / referenceTotal) * 100) : 0;
+        const unpaidPctRef =
+          referenceTotal > 0
+            ? Math.round((totals.remaining / referenceTotal) * 100)
+            : 0;
         const totalPctRef =
           referenceTotal > 0 ? Math.round((totals.total / referenceTotal) * 100) : 0;
         const paidBarWidth =
@@ -811,7 +815,7 @@ export function BudgetTab() {
 
             <div className="mt-4">
               <div className="flex items-center justify-between text-[11.5px] font-light text-[#5F7067]">
-                <span>
+                <span className="tabular-nums">
                   {t.budget.paid} :{' '}
                   <span
                     className={`font-normal ${
@@ -822,14 +826,8 @@ export function BudgetTab() {
                   </span>{' '}
                   ({paidPctRef} %)
                 </span>
-                <span>
-                  {t.budget.remaining} :{' '}
-                  <span className="font-normal text-[#143B2B]">
-                    {formatPrimary(totals.remaining)}
-                  </span>
-                </span>
               </div>
-              <div className="mt-2 flex h-[4px] overflow-hidden rounded-full bg-[#ECE7DE]">
+              <div className="mt-1.5 flex h-[4px] overflow-hidden rounded-full bg-[#ECE7DE]">
                 <div
                   className={`h-full transition-all duration-300 ${
                     isOverBudget ? 'bg-[#991B1B]' : 'bg-[#143B2B]'
@@ -844,6 +842,23 @@ export function BudgetTab() {
                     style={{ width: `${unpaidBarWidth}%` }}
                   />
                 )}
+              </div>
+              <div className="mt-1.5 flex w-full text-[11.5px] font-light text-[#5F7067]">
+                <div
+                  className="min-w-0 shrink transition-all duration-300"
+                  style={{ flexBasis: `${paidBarWidth}%` }}
+                />
+                <span className="shrink-0 whitespace-nowrap tabular-nums">
+                  {lang === 'fr' ? 'À venir' : 'Upcoming'} :{' '}
+                  <span
+                    className={`font-normal ${
+                      isOverBudget ? 'text-[#991B1B]' : 'text-[#143B2B]'
+                    }`}
+                  >
+                    {formatPrimary(totals.remaining)}
+                  </span>{' '}
+                  ({unpaidPctRef} %)
+                </span>
               </div>
             </div>
 

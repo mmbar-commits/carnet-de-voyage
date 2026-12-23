@@ -267,6 +267,7 @@ interface TripContextValue {
   deleteExpense: (expenseId: string) => void;
   updateRates: (rates: ExchangeRates) => void;
   updateCurrencies: (currencies: TripCurrencies, rate?: number) => void;
+  updateBudgetGoal: (amountInTrip?: number) => void;
   addPerson: (name: string, age?: number) => void;
   updatePersonAge: (name: string, age?: number) => void;
   removePerson: (name: string) => void;
@@ -2535,6 +2536,34 @@ export function TripProvider({ children }: { children: ReactNode }) {
     [mutate, notifyTripChange]
   );
 
+  const updateBudgetGoal = useCallback(
+    (amountInTrip?: number) => {
+      const clean =
+        typeof amountInTrip === 'number' &&
+        Number.isFinite(amountInTrip) &&
+        amountInTrip > 0
+          ? Math.round(amountInTrip * 100) / 100
+          : undefined;
+      const tripCurrency = bundleRef.current.state.currencies.tripCurrency;
+      mutate((prev) => ({
+        ...prev,
+        budgetGoalGbp: clean,
+      }));
+      notifyTripChange({
+        changeSummaryFr: clean
+          ? `a défini le budget global à ${formatCurrencyAmount(clean, tripCurrency, 'fr-FR')}`
+          : 'a effacé le budget global',
+        changeSummaryEn: clean
+          ? `set the trip budget to ${formatCurrencyAmount(clean, tripCurrency, 'en-GB')}`
+          : 'cleared the trip budget',
+        sectionLabel: 'Budget',
+        tab: 'budget',
+        isBudgetChange: true,
+      });
+    },
+    [mutate, notifyTripChange]
+  );
+
   const addPerson = useCallback(
     (rawName: string, rawAge?: number) => {
       const name = rawName.trim();
@@ -3594,6 +3623,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
       deleteExpense,
       updateRates,
       updateCurrencies,
+      updateBudgetGoal,
       addPerson,
       updatePersonAge,
       removePerson,
@@ -3696,6 +3726,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
       deleteExpense,
       updateRates,
       updateCurrencies,
+      updateBudgetGoal,
       addPerson,
       updatePersonAge,
       removePerson,

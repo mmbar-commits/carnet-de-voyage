@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   Award,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -8,6 +9,7 @@ import {
   Pencil,
   Plus,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import { formatCurrencyAmount, getCurrencyChipLabel } from '../data/currencies';
 import { getCategoryLabel, getDayLabel, UI_TEXT } from '../i18n/translations';
@@ -42,6 +44,7 @@ export function BudgetTab() {
     updateExpense,
     deleteExpense,
     updateRates,
+    updateBudgetGoal,
   } = useTrip();
 
   const t = UI_TEXT[lang];
@@ -58,6 +61,8 @@ export function BudgetTab() {
     'all'
   );
   const [showRatesEditor, setShowRatesEditor] = useState(false);
+  const [editingBudgetGoal, setEditingBudgetGoal] = useState(false);
+  const [budgetGoalDraft, setBudgetGoalDraft] = useState('');
 
   // All dropdowns closed by default
   const [expandedDays, setExpandedDays] = useState<Record<string, boolean>>({});
@@ -626,61 +631,233 @@ export function BudgetTab() {
       )}
 
       {/* Summary Card */}
-      <div className="ivy-card rounded-3xl px-5 py-5">
-        <div className="flex items-baseline justify-between gap-2">
-          <div>
-            <p className="text-[11px] font-light uppercase tracking-[0.14em] text-[#5F7067]">
-              {t.budget.estimatedTotal}
-            </p>
-            <p
-              id="budget-total-gbp"
-              className="mt-1 text-[32px] font-light leading-none tracking-tight tabular-nums text-[#143B2B]"
-            >
-              {formatPrimary(totals.total)}
-            </p>
-          </div>
-          {!sameCurrency && (
-            <div className="text-right tabular-nums">
-              <p className="text-[13.5px] font-normal text-[#5F7067]">
-                {formatSecondary(totals.total)}
-              </p>
+      {(() => {
+        const budgetGoal = state.budgetGoalGbp;
+        const hasBudgetGoal = typeof budgetGoal === 'number' && budgetGoal > 0;
+        const referenceTotal = hasBudgetGoal ? budgetGoal : totals.total;
+        const isOverBudget = hasBudgetGoal && totals.total > budgetGoal;
+        const paidPctRef =
+          referenceTotal > 0 ? Math.round((totals.paid / referenceTotal) * 100) : 0;
+        const totalPctRef =
+          referenceTotal > 0 ? Math.round((totals.total / referenceTotal) * 100) : 0;
+        const paidBarWidth =
+          referenceTotal > 0
+            ? Math.min(100, (totals.paid / referenceTotal) * 100)
+            : 0;
+        const unpaidBarWidth =
+          referenceTotal > 0
+            ? Math.min(100 - paidBarWidth, (totals.remaining / referenceTotal) * 100)
+            : 0;
+        const budgetDiff = hasBudgetGoal ? budgetGoal - totals.total : 0;
+        const activeCurrencyCode =
+          currency === 'trip' || sameCurrency ? tripCurrency : homeCurrency;
+
+        const openBudgetGoalEditor = () => {
+          if (hasBudgetGoal) {
+            const displayed =
+              currency === 'trip' || sameCurrency
+                ? budgetGoal
+                : Math.round(budgetGoal * homePerTrip * 100) / 100;
+            setBudgetGoalDraft(String(displayed));
+          } else {
+            setBudgetGoalDraft('');
+          }
+          setEditingBudgetGoal(true);
+        };
+
+        const saveBudgetGoal = () => {
+          const trimmed = budgetGoalDraft.trim();
+          if (!trimmed) {
+            updateBudgetGoal(undefined);
+            setEditingBudgetGoal(false);
+            return;
+          }
+          const parsed = Number(trimmed.replace(',', '.'));
+          if (Number.isFinite(parsed) && parsed > 0) {
+            const inTrip =
+              currency === 'trip' || sameCurrency ? parsed : parsed / homePerTrip;
+            updateBudgetGoal(inTrip);
+          }
+          setEditingBudgetGoal(false);
+        };
+
+        return (
+          <div className="ivy-card rounded-3xl px-5 py-5">
+            <div className="flex items-baseline justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-light uppercase tracking-[0.14em] text-[#5F7067]">
+                  {t.budget.estimatedTotal}
+                </p>
+                <p
+                  id="budget-total-gbp"
+                  className={`mt-1 text-[32px] font-light leading-none tracking-tight tabular-nums ${
+                    isOverBudget ? 'text-[#991B1B]' : 'text-[#143B2B]'
+                  }`}
+                >
+                  {formatPrimary(totals.total)}
+                </p>
+              </div>
+              {!sameCurrency && (
+                <div className="text-right tabular-nums">
+                  <p className="text-[13.5px] font-normal text-[#5F7067]">
+                    {formatSecondary(totals.total)}
+                  </p>
+                </div>
+              )}
             </div>
-          )}
-        </div>
 
-        <div className="mt-5">
-          <div className="flex items-center justify-between text-[11.5px] font-light text-[#5F7067]">
-            <span>
-              {t.budget.paid} :{' '}
-              <span className="font-normal text-[#143B2B]">
-                {formatPrimary(totals.paid)}
-              </span>{' '}
-              ({totals.paidPct} %)
-            </span>
-            <span>
-              {t.budget.remaining} :{' '}
-              <span className="font-normal text-[#143B2B]">
-                {formatPrimary(totals.remaining)}
-              </span>
-            </span>
-          </div>
-          <div className="mt-2 h-[3px] overflow-hidden rounded-full bg-[#ECE7DE]">
-            <div
-              className="h-full rounded-full bg-[#143B2B] transition-all duration-300"
-              style={{ width: `${totals.paidPct}%` }}
-            />
-          </div>
-        </div>
+            {/* Global trip budget target */}
+            <div className="mt-3.5 border-t border-[#F2EDE4] pt-3">
+              {editingBudgetGoal && canEdit ? (
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="budget-goal-input"
+                    className="shrink-0 text-[11.5px] font-light text-[#5F7067]"
+                  >
+                    {lang === 'fr' ? 'Budget prévu' : 'Trip budget'} ({activeCurrencyCode})
+                  </label>
+                  <input
+                    id="budget-goal-input"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="any"
+                    autoFocus
+                    value={budgetGoalDraft}
+                    onChange={(e) => setBudgetGoalDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        saveBudgetGoal();
+                      } else if (e.key === 'Escape') {
+                        setEditingBudgetGoal(false);
+                      }
+                    }}
+                    placeholder="2500.00"
+                    className="min-w-0 flex-1 rounded-xl border border-[#143B2B] bg-[#FAF8F4] px-2.5 py-1.5 text-right text-[12.5px] font-normal tabular-nums text-[#143B2B] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={saveBudgetGoal}
+                    aria-label={t.save}
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#143B2B] text-[#FAF8F4]"
+                  >
+                    <Check className="h-3.5 w-3.5 stroke-[2]" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingBudgetGoal(false)}
+                    aria-label={t.cancel}
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#ECE7DE] bg-white text-[#5F7067]"
+                  >
+                    <X className="h-3.5 w-3.5 stroke-[1.6]" />
+                  </button>
+                </div>
+              ) : hasBudgetGoal ? (
+                <div className="flex items-center justify-between gap-2 text-[12px]">
+                  <div className="flex items-center gap-1.5 text-[#5F7067]">
+                    <span className="font-light">
+                      {lang === 'fr' ? 'Budget prévu :' : 'Trip budget:'}
+                    </span>
+                    <span className="font-medium tabular-nums text-[#143B2B]">
+                      {formatPrimary(budgetGoal)}
+                    </span>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        id="edit-budget-goal-btn"
+                        onClick={openBudgetGoalEditor}
+                        aria-label={
+                          lang === 'fr' ? 'Modifier le budget prévu' : 'Edit trip budget'
+                        }
+                        className="p-0.5 text-[#5F7067]/70 hover:text-[#143B2B]"
+                      >
+                        <Pencil className="h-3 w-3 stroke-[1.5]" />
+                      </button>
+                    )}
+                  </div>
+                  <span
+                    className={`tabular-nums text-[11.5px] ${
+                      isOverBudget
+                        ? 'font-medium text-[#991B1B]'
+                        : 'font-light text-[#5F7067]'
+                    }`}
+                  >
+                    {isOverBudget
+                      ? `${lang === 'fr' ? 'Dépassement' : 'Over'} +${formatPrimary(
+                          Math.abs(budgetDiff)
+                        )} (${totalPctRef} %)`
+                      : `${totalPctRef} %`}
+                  </span>
+                </div>
+              ) : (
+                canEdit && (
+                  <button
+                    type="button"
+                    id="set-budget-goal-btn"
+                    onClick={openBudgetGoalEditor}
+                    className="inline-flex items-center gap-1 text-[11.5px] font-light text-[#8F7038] hover:text-[#143B2B]"
+                  >
+                    <Plus className="h-3 w-3 stroke-[1.8]" />
+                    <span>
+                      {lang === 'fr'
+                        ? 'Définir un budget global pour le voyage'
+                        : 'Set a global trip budget'}
+                    </span>
+                  </button>
+                )
+              )}
+            </div>
 
-        {totals.showThSavings && (
-          <div className="mt-4 flex items-center gap-2 border-t border-[#F2EDE4] pt-3.5 text-[12px] font-light text-[#83662F]">
-            <Award className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[#B39258]" />
-            <span>
-              ~{formatPrimary(Math.round(totals.savedTh))} {t.budget.thSaved}
-            </span>
+            <div className="mt-4">
+              <div className="flex items-center justify-between text-[11.5px] font-light text-[#5F7067]">
+                <span>
+                  {t.budget.paid} :{' '}
+                  <span
+                    className={`font-normal ${
+                      isOverBudget ? 'text-[#991B1B]' : 'text-[#143B2B]'
+                    }`}
+                  >
+                    {formatPrimary(totals.paid)}
+                  </span>{' '}
+                  ({paidPctRef} %)
+                </span>
+                <span>
+                  {t.budget.remaining} :{' '}
+                  <span className="font-normal text-[#143B2B]">
+                    {formatPrimary(totals.remaining)}
+                  </span>
+                </span>
+              </div>
+              <div className="mt-2 flex h-[4px] overflow-hidden rounded-full bg-[#ECE7DE]">
+                <div
+                  className={`h-full transition-all duration-300 ${
+                    isOverBudget ? 'bg-[#991B1B]' : 'bg-[#143B2B]'
+                  }`}
+                  style={{ width: `${paidBarWidth}%` }}
+                />
+                {unpaidBarWidth > 0 && (
+                  <div
+                    className={`h-full transition-all duration-300 ${
+                      isOverBudget ? 'bg-[#E5989B]' : 'bg-[#9DB8AA]'
+                    }`}
+                    style={{ width: `${unpaidBarWidth}%` }}
+                  />
+                )}
+              </div>
+            </div>
+
+            {totals.showThSavings && (
+              <div className="mt-4 flex items-center gap-2 border-t border-[#F2EDE4] pt-3.5 text-[12px] font-light text-[#83662F]">
+                <Award className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[#B39258]" />
+                <span>
+                  ~{formatPrimary(Math.round(totals.savedTh))} {t.budget.thSaved}
+                </span>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        );
+      })()}
 
       {/* Category Filter Pills */}
       <div className="no-scrollbar flex gap-2 overflow-x-auto pb-0.5">

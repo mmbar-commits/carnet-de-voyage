@@ -521,6 +521,14 @@ export function migrateTripState(
     flights,
     todos,
     currencies,
+    ...(typeof (parsed as Partial<TripState>).budgetGoalGbp === 'number' &&
+    Number.isFinite((parsed as Partial<TripState>).budgetGoalGbp) &&
+    ((parsed as Partial<TripState>).budgetGoalGbp ?? 0) > 0
+      ? {
+          budgetGoalGbp:
+            Math.round(((parsed as Partial<TripState>).budgetGoalGbp ?? 0) * 100) / 100,
+        }
+      : { budgetGoalGbp: undefined }),
     rates: {
       madPerGbp:
         typeof parsed.rates.madPerGbp === 'number' && parsed.rates.madPerGbp > 0

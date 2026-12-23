@@ -306,6 +306,7 @@ export interface TripState {
   checklist: ChecklistItem[];
   rates: ExchangeRates;
   currencies: TripCurrencies;
+  budgetGoalGbp?: number;
   people: string[];
   externalPeople?: string[];
   travelerAges?: Record<string, number>;

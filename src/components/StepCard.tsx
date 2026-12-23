@@ -18,6 +18,7 @@ import {
 } from '../data/transports';
 import {
   getBookingLabel,
+  getCategoryLabel,
   getDayLabel,
   getKidRatingLabel,
   UI_TEXT,
@@ -419,6 +420,13 @@ export function StepCard({
               <div className="divide-y divide-[#F2EDE4]">
                 {step.expenses.map((item, itemIdx) => {
                   const who = formatExpensePeopleLabel(item, lang);
+                  const stepDefaultCat =
+                    step.kind === 'transport'
+                      ? 'transports'
+                      : step.kind === 'repas'
+                        ? 'repas'
+                        : 'activites';
+                  const showCat = Boolean(item.category && item.category !== stepDefaultCat);
                   return (
                     <div
                       key={item.id}
@@ -429,6 +437,11 @@ export function StepCard({
                           {item.label ||
                             `${lang === 'fr' ? 'Dépense' : 'Expense'} ${itemIdx + 1}`}
                         </span>
+                        {showCat && item.category && (
+                          <span className="rounded-full bg-[#EEF5F1] px-2 py-0.5 text-[10.5px] font-normal text-[#143B2B]">
+                            {getCategoryLabel(item.category, lang)}
+                          </span>
+                        )}
                         {who && (
                           <span className="rounded-full bg-[#F5F1E8] px-2 py-0.5 text-[10.5px] font-light text-[#5F7067]">
                             {who}

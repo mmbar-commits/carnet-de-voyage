@@ -13,6 +13,7 @@ import {
 } from '../data/transports';
 import {
   getBookingLabel,
+  getCategoryLabel,
   getDayLabel,
   getKidRatingLabel,
   UI_TEXT,
@@ -20,6 +21,7 @@ import {
 import { useTrip } from '../store/TripContext';
 import type {
   BookingStatus,
+  ExpenseCategory,
   KidCompatibility,
   StepExpenseItem,
   StepKind,
@@ -45,6 +47,19 @@ const BOOKING_OPTIONS: BookingStatus[] = [
   'sur_place',
   'entree_libre',
 ];
+
+const EXPENSE_CATEGORIES: ExpenseCategory[] = [
+  'activites',
+  'repas',
+  'transports',
+  'shopping',
+];
+
+function defaultCategoryForKind(kind?: StepKind): ExpenseCategory {
+  if (kind === 'transport') return 'transports';
+  if (kind === 'repas') return 'repas';
+  return 'activites';
+}
 
 const KID_RATING_OPTIONS: KidCompatibility[] = ['Top', 'Adapté', 'Calme'];
 
@@ -106,6 +121,7 @@ export function StepModal({
       label: string;
       amountStr: string;
       inputCurrency: 'trip' | 'home';
+      category: ExpenseCategory;
       forAll: boolean;
       people: string[];
     }>
@@ -115,6 +131,7 @@ export function StepModal({
       label: item.label,
       amountStr: String(item.amount),
       inputCurrency: 'trip',
+      category: item.category ?? defaultCategoryForKind(initialStep?.kind),
       forAll: Boolean(item.forAll) || (!item.people || item.people.length === 0),
       people: item.people ? [...item.people] : [],
     }))
@@ -154,6 +171,7 @@ export function StepModal({
     `sexp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
   const handleAddStepExpense = () => {
+    const defaultCat = defaultCategoryForKind(kind);
     setStepExpenses((prev) => {
       if (prev.length === 0) {
         const existingSingle = Number(costGbp.replace(',', '.'));
@@ -164,6 +182,7 @@ export function StepModal({
               label: '',
               amountStr: String(existingSingle),
               inputCurrency: costInputCurrency,
+              category: defaultCat,
               forAll: true,
               people: [],
             },
@@ -172,6 +191,7 @@ export function StepModal({
               label: '',
               amountStr: '',
               inputCurrency: 'trip',
+              category: defaultCat,
               forAll: true,
               people: [],
             },
@@ -185,6 +205,7 @@ export function StepModal({
           label: '',
           amountStr: '',
           inputCurrency: 'trip',
+          category: defaultCat,
           forAll: true,
           people: [],
         },
@@ -312,6 +333,7 @@ export function StepModal({
         id: row.id,
         label: row.label.trim(),
         amount: Math.round(amountInTrip * 100) / 100,
+        category: row.category,
         forAll: row.forAll || row.people.length === 0 ? true : undefined,
         people: !row.forAll && row.people.length > 0 ? row.people : undefined,
       });
@@ -774,6 +796,32 @@ export function StepModal({
                       >
                         <Trash2 className="h-3.5 w-3.5 stroke-[1.5]" />
                       </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1">
+                      {EXPENSE_CATEGORIES.map((cat) => {
+                        const selected = row.category === cat;
+                        return (
+                          <button
+                            key={cat}
+                            type="button"
+                            onClick={() =>
+                              setStepExpenses((prev) =>
+                                prev.map((r) =>
+                                  r.id === row.id ? { ...r, category: cat } : r
+                                )
+                              )
+                            }
+                            className={`rounded-lg px-2 py-0.5 text-[10.5px] transition ${
+                              selected
+                                ? 'border border-[#143B2B] bg-[#EEF5F1] font-medium text-[#143B2B]'
+                                : 'border border-[#ECE7DE] bg-white font-light text-[#5F7067] hover:border-[#B39258]/60'
+                            }`}
+                          >
+                            {getCategoryLabel(cat, lang)}
+                          </button>
+                        );
+                      })}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">

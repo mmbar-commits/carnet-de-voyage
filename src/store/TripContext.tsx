@@ -1869,7 +1869,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
               id: generateId('exp'),
               dayId: newStep.dayId,
               title: item.label.trim() ? `${newStep.title} — ${item.label.trim()}` : newStep.title,
-              category: linkedCategory,
+              category: item.category ?? linkedCategory,
               amountGbp: item.amount,
               paid: newStep.bookingStatus === 'reserve',
               person: !forAll && assignedPeople?.length === 1 ? assignedPeople[0] : undefined,
@@ -1980,7 +1980,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
               title: item.label.trim()
                 ? `${updatedStep.title} — ${item.label.trim()}`
                 : updatedStep.title,
-              category: linkedCategory,
+              category: item.category ?? linkedCategory,
               amountGbp: item.amount,
               paid: old ? old.paid : updatedStep.bookingStatus === 'reserve',
               paymentMethod: old?.paymentMethod,

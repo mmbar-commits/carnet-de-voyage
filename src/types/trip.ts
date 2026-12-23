@@ -51,6 +51,7 @@ export interface StepExpenseItem {
   id: string;
   label: string;
   amount: number;
+  category?: ExpenseCategory;
   people?: string[];
   forAll?: boolean;
 }

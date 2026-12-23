@@ -431,7 +431,7 @@ export function migrateTripState(
             id: `exp-sync-${step.id}-${item.id}`,
             dayId: step.dayId,
             title,
-            category: linkedCategory,
+            category: item.category ?? linkedCategory,
             amountGbp: Math.round(item.amount * 100) / 100,
             paid: step.bookingStatus === 'reserve' || Boolean(step.done),
             person: !forAll && assignedPeople?.length === 1 ? assignedPeople[0] : undefined,

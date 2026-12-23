@@ -361,6 +361,17 @@ export function migrateTripState(
   const aiJournals =
     rawAiJournals && typeof rawAiJournals === 'object' ? rawAiJournals : undefined;
 
+  const rawExternalPeople = (parsed as Partial<TripState>).externalPeople;
+  const externalPeople: string[] = Array.isArray(rawExternalPeople)
+    ? Array.from(
+        new Set(
+          rawExternalPeople
+            .filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+            .map((p) => p.trim())
+        )
+      )
+    : [];
+
   const rawTravelerAges = (parsed as Partial<TripState>).travelerAges;
   const travelerAges: Record<string, number> = {};
   if (rawTravelerAges && typeof rawTravelerAges === 'object') {
@@ -500,6 +511,7 @@ export function migrateTripState(
     expenses,
     checklist: parsed.checklist ?? [],
     people,
+    ...(externalPeople.length > 0 ? { externalPeople } : { externalPeople: undefined }),
     ...(Object.keys(travelerAges).length > 0 ? { travelerAges } : { travelerAges: undefined }),
     paymentMethods,
     ...(Object.keys(paymentMethodOwners).length > 0

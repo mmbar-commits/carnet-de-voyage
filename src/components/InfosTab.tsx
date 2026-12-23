@@ -142,6 +142,8 @@ export function InfosTab() {
     addPerson,
     updatePersonAge,
     removePerson,
+    addExternalPerson,
+    removeExternalPerson,
     addPaymentMethod,
     renamePaymentMethod,
     setPaymentMethodOwner,
@@ -189,6 +191,7 @@ export function InfosTab() {
   const [newCheckLabel, setNewCheckLabel] = useState('');
   const [newPersonName, setNewPersonName] = useState('');
   const [newPersonAge, setNewPersonAge] = useState('');
+  const [newExternalPersonName, setNewExternalPersonName] = useState('');
   const [editingAgePerson, setEditingAgePerson] = useState<string | null>(null);
   const [editingAgeValue, setEditingAgeValue] = useState('');
   const [newPaymentName, setNewPaymentName] = useState('');
@@ -413,6 +416,13 @@ export function InfosTab() {
       }
     }
     setEditingAgePerson(null);
+  };
+
+  const handleExternalPersonSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!canEdit || !newExternalPersonName.trim()) return;
+    addExternalPerson(newExternalPersonName);
+    setNewExternalPersonName('');
   };
 
   const handlePaymentSubmit = (e: FormEvent) => {
@@ -1395,6 +1405,72 @@ export function InfosTab() {
                   </button>
                 </form>
               )}
+
+              {/* Non-travelers (gifts / treats) */}
+              <div className="space-y-2.5 border-t border-[#F2EDE4] pt-3">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8F7038]">
+                    {lang === 'fr'
+                      ? 'Personnes hors voyage'
+                      : 'Non-travelers'}
+                  </p>
+                  <p className="mt-0.5 text-[11.5px] font-light text-[#5F7067]">
+                    {lang === 'fr'
+                      ? 'Pour leur assigner des cadeaux ou des dépenses offertes sans les compter dans le voyage.'
+                      : 'Assign gifts or treats to people not joining the trip.'}
+                  </p>
+                </div>
+
+                {(state.externalPeople ?? []).length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {(state.externalPeople ?? []).map((person) => (
+                      <span
+                        key={person}
+                        className={`inline-flex items-center gap-1.5 rounded-full border border-dashed border-[#D8CEBC] bg-[#FAF8F4] py-1 pl-3 text-[12px] font-normal text-[#143B2B] ${
+                          canEdit ? 'pr-1.5' : 'pr-3'
+                        }`}
+                      >
+                        <span>{person}</span>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => removeExternalPerson(person)}
+                            aria-label={`Remove ${person}`}
+                            className="rounded-full p-0.5 text-[#5F7067]/70 hover:text-[#7C2D36]"
+                          >
+                            <Trash2 className="h-3 w-3 stroke-[1.5]" />
+                          </button>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {canEdit && (
+                  <form onSubmit={handleExternalPersonSubmit} className="flex gap-2">
+                    <input
+                      id="new-external-person-input"
+                      type="text"
+                      value={newExternalPersonName}
+                      onChange={(e) => setNewExternalPersonName(e.target.value)}
+                      placeholder={
+                        lang === 'fr'
+                          ? 'Ex. Mamie, Tonton Karim...'
+                          : 'E.g. Grandma, Uncle Sam...'
+                      }
+                      className="min-w-0 flex-1 rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2 text-[12.5px] font-light text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
+                    />
+                    <button
+                      id="add-external-person-submit"
+                      type="submit"
+                      aria-label={t.add}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#143B2B]/20 bg-[#FAF8F4] text-[#143B2B] hover:bg-[#EFECE4]"
+                    >
+                      <Plus className="h-4 w-4 stroke-[1.6]" />
+                    </button>
+                  </form>
+                )}
+              </div>
             </div>
           )}
         </article>
@@ -1441,6 +1517,7 @@ export function InfosTab() {
                       p.trim().toLowerCase() !== 'tous' &&
                       p.trim().toLowerCase() !== 'everyone'
                   );
+                  const externalOptions = state.externalPeople ?? [];
                   return (
                     <div
                       key={method}
@@ -1507,6 +1584,17 @@ export function InfosTab() {
                                     {p}
                                   </option>
                                 ))}
+                                {externalOptions.length > 0 && (
+                                  <optgroup
+                                    label={lang === 'fr' ? 'Hors voyage' : 'Non-travelers'}
+                                  >
+                                    {externalOptions.map((p) => (
+                                      <option key={`ext-${p}`} value={p}>
+                                        {p}
+                                      </option>
+                                    ))}
+                                  </optgroup>
+                                )}
                               </select>
                             ) : (
                               owner && (
@@ -1577,6 +1665,15 @@ export function InfosTab() {
                           {p}
                         </option>
                       ))}
+                    {(state.externalPeople ?? []).length > 0 && (
+                      <optgroup label={lang === 'fr' ? 'Hors voyage' : 'Non-travelers'}>
+                        {(state.externalPeople ?? []).map((p) => (
+                          <option key={`new-ext-${p}`} value={p}>
+                            {p}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                   </select>
                   <button
                     id="add-payment-submit"

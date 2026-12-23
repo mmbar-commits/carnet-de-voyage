@@ -357,6 +357,24 @@ export function ExpenseModal({
                   </button>
                 );
               })}
+              {(state.externalPeople ?? []).map((p) => {
+                const active = !forAll && selectedPeople.includes(p);
+                return (
+                  <button
+                    key={`ext-${p}`}
+                    type="button"
+                    onClick={() => togglePersonChip(p)}
+                    title={lang === 'fr' ? 'Hors voyage' : 'Non-traveler'}
+                    className={`rounded-full px-3 py-1 text-[11.5px] transition ${
+                      active
+                        ? 'bg-[#7C2D36] font-medium text-white'
+                        : 'border border-dashed border-[#D8CEBC] bg-[#FAF8F4] font-light text-[#5F7067]'
+                    }`}
+                  >
+                    {p}
+                  </button>
+                );
+              })}
             </div>
           </div>
 

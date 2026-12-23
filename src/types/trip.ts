@@ -307,6 +307,7 @@ export interface TripState {
   rates: ExchangeRates;
   currencies: TripCurrencies;
   people: string[];
+  externalPeople?: string[];
   travelerAges?: Record<string, number>;
   paymentMethods: string[];
   paymentMethodOwners?: Record<string, string>;

@@ -275,7 +275,11 @@ export function BudgetTab() {
       });
     }
 
-    const orderedPeople = [...state.people, ...Array.from(extras)];
+    const externalList = state.externalPeople ?? [];
+    const externalSet = new Set<string>(externalList);
+    const orderedPeople = Array.from(
+      new Set([...state.people, ...externalList, ...Array.from(extras)])
+    );
     for (const personName of orderedPeople) {
       const items: Expense[] = [];
       let subtotalGbp = 0;
@@ -286,9 +290,12 @@ export function BudgetTab() {
           subtotalGbp += exp.amountGbp / resolved.people.length;
         }
       }
+      const isExternal = externalSet.has(personName);
       groups.push({
         id: personName,
-        title: personName,
+        title: isExternal
+          ? `${personName} · ${lang === 'fr' ? 'Hors voyage' : 'Non-traveler'}`
+          : personName,
         items,
         subtotalGbp: Math.round(subtotalGbp * 100) / 100,
       });
@@ -302,7 +309,7 @@ export function BudgetTab() {
     });
 
     return groups;
-  }, [sortedExpenses, state.people, t.budget.unspecified, lang]);
+  }, [sortedExpenses, state.people, state.externalPeople, t.budget.unspecified, lang]);
 
   const allDaysExpanded = dayGroups.every((g) => Boolean(expandedDays[g.id]));
   const setAllDaysExpanded = (expanded: boolean) => {

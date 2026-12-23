@@ -270,6 +270,8 @@ interface TripContextValue {
   addPerson: (name: string, age?: number) => void;
   updatePersonAge: (name: string, age?: number) => void;
   removePerson: (name: string) => void;
+  addExternalPerson: (name: string) => void;
+  removeExternalPerson: (name: string) => void;
   addPaymentMethod: (name: string, owner?: string) => void;
   renamePaymentMethod: (oldName: string, newName: string) => void;
   setPaymentMethodOwner: (name: string, owner?: string) => void;
@@ -2671,6 +2673,94 @@ export function TripProvider({ children }: { children: ReactNode }) {
     [mutate, notifyTripChange]
   );
 
+  const addExternalPerson = useCallback(
+    (rawName: string) => {
+      const name = rawName.trim();
+      if (!name) return;
+      const lower = name.toLowerCase();
+      const currentState = bundleRef.current.state;
+      const alreadyExists =
+        currentState.people.some((p) => p.toLowerCase() === lower) ||
+        (currentState.externalPeople ?? []).some((p) => p.toLowerCase() === lower);
+      if (alreadyExists) return;
+      mutate((prev) => {
+        const list = prev.externalPeople ?? [];
+        if (
+          prev.people.some((p) => p.toLowerCase() === lower) ||
+          list.some((p) => p.toLowerCase() === lower)
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          externalPeople: [...list, name],
+        };
+      });
+      notifyTripChange({
+        changeSummaryFr: `a ajouté ${name} (hors voyage)`,
+        changeSummaryEn: `added ${name} (non-traveler)`,
+        sectionLabel: 'Voyageurs',
+        tab: 'infos',
+      });
+    },
+    [mutate, notifyTripChange]
+  );
+
+  const removeExternalPerson = useCallback(
+    (name: string) => {
+      mutate((prev) => {
+        const remaining = (prev.externalPeople ?? []).filter((p) => p !== name);
+        return {
+          ...prev,
+          externalPeople: remaining.length > 0 ? remaining : undefined,
+          steps: prev.steps.map((s) => {
+            if (!s.expenses || s.expenses.length === 0) return s;
+            return {
+              ...s,
+              expenses: s.expenses.map((item) => {
+                if (!item.people?.includes(name)) return item;
+                const filtered = item.people.filter((p) => p !== name);
+                return {
+                  ...item,
+                  people: filtered.length > 0 ? filtered : undefined,
+                };
+              }),
+            };
+          }),
+          expenses: prev.expenses.map((e) => {
+            const nextPeople = e.people?.filter((p) => p !== name);
+            const nextPerson =
+              e.person === name
+                ? nextPeople && nextPeople.length === 1
+                  ? nextPeople[0]
+                  : undefined
+                : e.person;
+            return {
+              ...e,
+              person: nextPerson,
+              people: nextPeople && nextPeople.length > 0 ? nextPeople : undefined,
+            };
+          }),
+          paymentMethodOwners: (() => {
+            if (!prev.paymentMethodOwners) return undefined;
+            const nextOwners: Record<string, string> = {};
+            for (const [method, owner] of Object.entries(prev.paymentMethodOwners)) {
+              if (owner !== name) nextOwners[method] = owner;
+            }
+            return Object.keys(nextOwners).length > 0 ? nextOwners : undefined;
+          })(),
+        };
+      });
+      notifyTripChange({
+        changeSummaryFr: `a retiré ${name} (hors voyage)`,
+        changeSummaryEn: `removed ${name} (non-traveler)`,
+        sectionLabel: 'Voyageurs',
+        tab: 'infos',
+      });
+    },
+    [mutate, notifyTripChange]
+  );
+
   const addPaymentMethod = useCallback(
     (rawName: string, rawOwner?: string) => {
       const name = rawName.trim();
@@ -3507,6 +3597,8 @@ export function TripProvider({ children }: { children: ReactNode }) {
       addPerson,
       updatePersonAge,
       removePerson,
+      addExternalPerson,
+      removeExternalPerson,
       addPaymentMethod,
       renamePaymentMethod,
       setPaymentMethodOwner,
@@ -3607,6 +3699,8 @@ export function TripProvider({ children }: { children: ReactNode }) {
       addPerson,
       updatePersonAge,
       removePerson,
+      addExternalPerson,
+      removeExternalPerson,
       addPaymentMethod,
       renamePaymentMethod,
       setPaymentMethodOwner,

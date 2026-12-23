@@ -856,6 +856,24 @@ export function StepModal({
                           </button>
                         );
                       })}
+                      {(state.externalPeople ?? []).map((personName) => {
+                        const selected = !row.forAll && row.people.includes(personName);
+                        return (
+                          <button
+                            key={`ext-${personName}`}
+                            type="button"
+                            onClick={() => handleToggleExpensePerson(row.id, personName)}
+                            title={lang === 'fr' ? 'Hors voyage' : 'Non-traveler'}
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] transition ${
+                              selected
+                                ? 'bg-[#7C2D36] font-medium text-white'
+                                : 'border border-dashed border-[#D8CEBC] bg-white font-light text-[#5F7067]'
+                            }`}
+                          >
+                            {personName}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 ))}

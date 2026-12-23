@@ -57,8 +57,27 @@ export function WeatherStrip({
 }: WeatherStripProps) {
   const w = UI_TEXT[lang].weather;
   const condition = getWeatherConditionLabel(weather.kind, lang);
-  const sourceLabel = weather.isForecast ? w.forecast : w.seasonalShort;
-  const sourceTitle = weather.isForecast ? w.forecast : w.seasonal;
+  const isObserved = Boolean(weather.isObserved);
+  const sourceLabel = isObserved
+    ? lang === 'fr'
+      ? 'Relevée'
+      : 'Observed'
+    : weather.isForecast
+      ? w.forecast
+      : w.seasonalShort;
+  const sourceTitle = isObserved
+    ? lang === 'fr'
+      ? 'Météo enregistrée'
+      : 'Recorded weather'
+    : weather.isForecast
+      ? w.forecast
+      : w.seasonal;
+  const precipText =
+    isObserved && typeof weather.precipMm === 'number'
+      ? `${weather.precipMm.toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-GB', {
+          maximumFractionDigits: 1,
+        })} mm`
+      : `${weather.rainPct}%`;
 
   const surfaceClasses =
     surface === 'ivory'
@@ -68,7 +87,7 @@ export function WeatherStrip({
   return (
     <div
       id={`weather-strip-${weather.dayId}`}
-      aria-label={`${weather.minC}° / ${weather.maxC}°, ${condition}, ${w.rain} ${weather.rainPct}%, ${sourceTitle}`}
+      aria-label={`${weather.minC}° / ${weather.maxC}°, ${condition}, ${w.rain} ${precipText}, ${sourceTitle}`}
       className={`flex items-center justify-between gap-1.5 rounded-full border px-2.5 py-1.5 ${surfaceClasses} ${className}`}
     >
       <div className="flex min-w-0 items-center gap-1">
@@ -89,23 +108,25 @@ export function WeatherStrip({
           ·
         </span>
         <span
-          title={`${w.rain} : ${weather.rainPct}%`}
+          title={`${w.rain} : ${precipText}`}
           className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-[11px] font-light tabular-nums text-[#5F7067]"
         >
           <Droplet
             className="h-3 w-3 shrink-0 stroke-[1.6] text-[#B39258]/90"
             aria-hidden="true"
           />
-          <span>{weather.rainPct}%</span>
+          <span>{precipText}</span>
         </span>
       </div>
 
       <span
         title={sourceTitle}
         className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[9.5px] tracking-wide ${
-          weather.isForecast
-            ? 'border border-[#143B2B]/15 bg-[#143B2B]/[0.05] font-normal text-[#143B2B]'
-            : 'border border-[#ECE7DE] bg-[#F4F0E8]/80 font-light text-[#5F7067]'
+          isObserved
+            ? 'border border-[#B39258]/25 bg-[#F8F3E9] font-normal text-[#83662F]'
+            : weather.isForecast
+              ? 'border border-[#143B2B]/15 bg-[#143B2B]/[0.05] font-normal text-[#143B2B]'
+              : 'border border-[#ECE7DE] bg-[#F4F0E8]/80 font-light text-[#5F7067]'
         }`}
       >
         {sourceLabel}

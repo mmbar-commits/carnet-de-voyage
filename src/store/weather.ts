@@ -1,4 +1,5 @@
 import type { TripDay } from '../types/trip';
+import { getTodayIsoInTimezone } from '../utils/tripDay';
 
 export type WeatherKind =
   | 'sun'
@@ -16,7 +17,9 @@ export interface DayWeather {
   minC: number;
   maxC: number;
   rainPct: number;
+  precipMm?: number;
   isForecast: boolean;
+  isObserved?: boolean;
   updatedAt?: string;
 }
 
@@ -30,7 +33,7 @@ export interface WeatherTripMeta {
 export const WEATHER_TTL_MS = 2 * 60 * 60 * 1000;
 
 export function getWeatherStorageKey(tripId: string): string {
-  return `carnet-de-voyage:weather:v2:${tripId || 'default'}`;
+  return `carnet-de-voyage:weather:v3:${tripId || 'default'}`;
 }
 
 const VALID_KINDS: ReadonlySet<WeatherKind> = new Set([
@@ -56,6 +59,7 @@ interface OpenMeteoDailyResponse {
     temperature_2m_max?: Array<number | null>;
     temperature_2m_min?: Array<number | null>;
     precipitation_probability_max?: Array<number | null>;
+    precipitation_sum?: Array<number | null>;
   };
 }
 
@@ -275,6 +279,65 @@ export function loadCachedOrSeasonalWeather(
   return merged;
 }
 
+function diffCalendarDays(earlierIso: string, laterIso: string): number {
+  const a = Date.parse(`${earlierIso}T00:00:00Z`);
+  const b = Date.parse(`${laterIso}T00:00:00Z`);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
+  return Math.round((b - a) / 86_400_000);
+}
+
+function parseOpenMeteoDailyInto(
+  daily: NonNullable<OpenMeteoDailyResponse['daily']>,
+  validDayIds: ReadonlySet<string>,
+  todayIso: string,
+  updatedAt: string,
+  target: Record<string, DayWeather>
+): void {
+  if (!Array.isArray(daily.time)) return;
+
+  daily.time.forEach((dayId, idx) => {
+    if (!validDayIds.has(dayId)) return;
+
+    const rawCode = daily.weather_code?.[idx];
+    const rawMin = daily.temperature_2m_min?.[idx];
+    const rawMax = daily.temperature_2m_max?.[idx];
+    const rawRain = daily.precipitation_probability_max?.[idx];
+    const rawPrecipSum = daily.precipitation_sum?.[idx];
+
+    if (
+      typeof rawCode !== 'number' ||
+      typeof rawMin !== 'number' ||
+      typeof rawMax !== 'number'
+    ) {
+      return;
+    }
+
+    const isPastDay = dayId < todayIso;
+    const precipMm =
+      typeof rawPrecipSum === 'number' && Number.isFinite(rawPrecipSum)
+        ? Math.max(0, Math.round(rawPrecipSum * 10) / 10)
+        : undefined;
+    const rainPct =
+      typeof rawRain === 'number' && Number.isFinite(rawRain)
+        ? Math.max(0, Math.min(100, Math.round(rawRain)))
+        : typeof precipMm === 'number' && precipMm > 0
+          ? 100
+          : 0;
+
+    target[dayId] = {
+      dayId,
+      kind: mapWmoToKind(rawCode),
+      minC: Math.round(rawMin),
+      maxC: Math.round(rawMax),
+      rainPct,
+      precipMm,
+      isForecast: !isPastDay,
+      isObserved: isPastDay,
+      updatedAt,
+    };
+  });
+}
+
 export async function fetchOpenMeteoWeather(
   tripId: string,
   days: TripDay[],
@@ -287,71 +350,100 @@ export async function fetchOpenMeteoWeather(
 
   const validDayIds = new Set(days.map((d) => d.id));
   const tz = meta.timezone?.trim() || 'auto';
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(
-    String(meta.lat)
-  )}&longitude=${encodeURIComponent(
-    String(meta.lng)
-  )}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=${encodeURIComponent(
-    tz
-  )}&forecast_days=16`;
+  const todayIso = getTodayIsoInTimezone(meta.timezone);
+  const updatedAt = new Date().toISOString();
+  const forecasts: Record<string, DayWeather> = {};
 
-  try {
-    const response = await fetch(url, {
-      method: 'GET',
-      signal,
-    });
-    if (!response.ok) return null;
+  const pastDayIds = days
+    .map((d) => d.id)
+    .filter((id) => id < todayIso)
+    .sort();
+  const hasFutureOrToday = days.some((d) => d.id >= todayIso);
 
-    const data = (await response.json()) as OpenMeteoDailyResponse;
-    const daily = data.daily;
-    if (!daily || !Array.isArray(daily.time)) return null;
+  // Recent past days (<= 92 days ago) can be fetched directly via past_days on /v1/forecast
+  const recentPastDays = pastDayIds
+    .map((id) => diffCalendarDays(id, todayIso))
+    .filter((delta) => delta >= 1 && delta <= 92);
+  const maxRecentPast =
+    recentPastDays.length > 0 ? Math.min(92, Math.max(...recentPastDays)) : 0;
 
-    const updatedAt = new Date().toISOString();
-    const forecasts: Record<string, DayWeather> = {};
+  let anySuccess = false;
 
-    daily.time.forEach((dayId, idx) => {
-      if (!validDayIds.has(dayId)) return;
+  // 1. Forecast API (today + up to 16 days ahead + recent past days up to 92 days ago)
+  if (hasFutureOrToday || maxRecentPast > 0) {
+    const forecastUrl = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(
+      String(meta.lat)
+    )}&longitude=${encodeURIComponent(
+      String(meta.lng)
+    )}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum&timezone=${encodeURIComponent(
+      tz
+    )}&forecast_days=16${maxRecentPast > 0 ? `&past_days=${maxRecentPast}` : ''}`;
 
-      const rawCode = daily.weather_code?.[idx];
-      const rawMin = daily.temperature_2m_min?.[idx];
-      const rawMax = daily.temperature_2m_max?.[idx];
-      const rawRain = daily.precipitation_probability_max?.[idx];
-
-      if (
-        typeof rawCode !== 'number' ||
-        typeof rawMin !== 'number' ||
-        typeof rawMax !== 'number'
-      ) {
-        return;
+    try {
+      const response = await fetch(forecastUrl, { method: 'GET', signal });
+      if (response.ok) {
+        const data = (await response.json()) as OpenMeteoDailyResponse;
+        if (data.daily) {
+          parseOpenMeteoDailyInto(
+            data.daily,
+            validDayIds,
+            todayIso,
+            updatedAt,
+            forecasts
+          );
+          anySuccess = true;
+        }
       }
-
-      const rainPct =
-        typeof rawRain === 'number' && Number.isFinite(rawRain)
-          ? Math.max(0, Math.min(100, Math.round(rawRain)))
-          : 0;
-
-      forecasts[dayId] = {
-        dayId,
-        kind: mapWmoToKind(rawCode),
-        minC: Math.round(rawMin),
-        maxC: Math.round(rawMax),
-        rainPct,
-        isForecast: true,
-        updatedAt,
-      };
-    });
-
-    writeWeatherCache(tripId, {
-      fetchedAt: Date.now(),
-      forecasts,
-    });
-
-    const merged = getDefaultSeasonalWeather(days, meta);
-    for (const [dayId, entry] of Object.entries(forecasts)) {
-      merged[dayId] = entry;
+    } catch {
+      // Continue to archive fallback if applicable
     }
-    return merged;
-  } catch {
-    return null;
   }
+
+  // 2. Archive API for any past days still missing (e.g. trips older than 92 days)
+  const missingPastIds = pastDayIds.filter((id) => !forecasts[id]);
+  if (missingPastIds.length > 0) {
+    const startDate = missingPastIds[0];
+    const endDate = missingPastIds[missingPastIds.length - 1];
+    const archiveUrl = `https://archive-api.open-meteo.com/v1/archive?latitude=${encodeURIComponent(
+      String(meta.lat)
+    )}&longitude=${encodeURIComponent(
+      String(meta.lng)
+    )}&start_date=${encodeURIComponent(startDate)}&end_date=${encodeURIComponent(
+      endDate
+    )}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=${encodeURIComponent(
+      tz
+    )}`;
+
+    try {
+      const response = await fetch(archiveUrl, { method: 'GET', signal });
+      if (response.ok) {
+        const data = (await response.json()) as OpenMeteoDailyResponse;
+        if (data.daily) {
+          parseOpenMeteoDailyInto(
+            data.daily,
+            validDayIds,
+            todayIso,
+            updatedAt,
+            forecasts
+          );
+          anySuccess = true;
+        }
+      }
+    } catch {
+      // Ignore archive errors gracefully
+    }
+  }
+
+  if (!anySuccess) return null;
+
+  writeWeatherCache(tripId, {
+    fetchedAt: Date.now(),
+    forecasts,
+  });
+
+  const merged = getDefaultSeasonalWeather(days, meta);
+  for (const [dayId, entry] of Object.entries(forecasts)) {
+    merged[dayId] = entry;
+  }
+  return merged;
 }

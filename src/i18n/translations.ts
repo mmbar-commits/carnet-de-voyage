@@ -968,18 +968,25 @@ export function getCategoryLabel(
   const map: Record<Language, Record<ExpenseCategory, { full: string; short: string }>> = {
     fr: {
       activites: { full: 'Activités', short: 'Activités' },
-      repas: { full: 'Repas & Courses', short: 'Repas' },
+      repas: { full: 'Repas', short: 'Repas' },
+      courses: { full: 'Courses', short: 'Courses' },
       transports: { full: 'Transports', short: 'Transports' },
-      shopping: { full: 'Shopping & Extras', short: 'Shopping' },
+      shopping: { full: 'Shopping', short: 'Shopping' },
+      cadeaux: { full: 'Cadeaux', short: 'Cadeaux' },
+      extras: { full: 'Extras', short: 'Extras' },
     },
     en: {
       activites: { full: 'Activities', short: 'Activities' },
-      repas: { full: 'Food & Groceries', short: 'Food' },
+      repas: { full: 'Meals', short: 'Meals' },
+      courses: { full: 'Groceries', short: 'Groceries' },
       transports: { full: 'Transport', short: 'Transport' },
-      shopping: { full: 'Shopping & Extras', short: 'Shopping' },
+      shopping: { full: 'Shopping', short: 'Shopping' },
+      cadeaux: { full: 'Gifts', short: 'Gifts' },
+      extras: { full: 'Extras', short: 'Extras' },
     },
   };
-  return short ? map[lang][cat].short : map[lang][cat].full;
+  const entry = map[lang][cat] ?? map[lang].extras;
+  return short ? entry.short : entry.full;
 }
 
 export function getTagLabel(tag: ActivityTag, lang: Language): string {

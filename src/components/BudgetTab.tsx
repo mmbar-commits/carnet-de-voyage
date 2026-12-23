@@ -23,8 +23,11 @@ import { ExpenseModal } from './ExpenseModal';
 const ALL_CATEGORIES: ExpenseCategory[] = [
   'activites',
   'repas',
+  'courses',
   'transports',
   'shopping',
+  'cadeaux',
+  'extras',
 ];
 
 export function BudgetTab() {

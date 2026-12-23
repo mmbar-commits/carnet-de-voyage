@@ -51,8 +51,11 @@ const BOOKING_OPTIONS: BookingStatus[] = [
 const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   'activites',
   'repas',
+  'courses',
   'transports',
   'shopping',
+  'cadeaux',
+  'extras',
 ];
 
 function defaultCategoryForKind(kind?: StepKind): ExpenseCategory {

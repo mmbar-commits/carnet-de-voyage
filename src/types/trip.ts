@@ -10,7 +10,14 @@ export type BookingStatus =
   | 'sur_place'
   | 'entree_libre';
 
-export type ExpenseCategory = 'activites' | 'repas' | 'transports' | 'shopping';
+export type ExpenseCategory =
+  | 'activites'
+  | 'repas'
+  | 'courses'
+  | 'transports'
+  | 'shopping'
+  | 'cadeaux'
+  | 'extras';
 
 export type ActivityTag = 'gratuit' | 'resident_th' | 'interieur' | 'top_4_ans';
 

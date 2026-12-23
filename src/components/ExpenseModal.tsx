@@ -273,13 +273,21 @@ export function ExpenseModal({
                 onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
                 className="w-full rounded-xl border border-[#ECE7DE] bg-white px-3 py-2.5 font-normal text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
               >
-                {(['activites', 'repas', 'transports', 'shopping'] as const).map(
-                  (c) => (
-                    <option key={c} value={c}>
-                      {getCategoryLabel(c, lang)}
-                    </option>
-                  )
-                )}
+                {(
+                  [
+                    'activites',
+                    'repas',
+                    'courses',
+                    'transports',
+                    'shopping',
+                    'cadeaux',
+                    'extras',
+                  ] as const
+                ).map((c) => (
+                  <option key={c} value={c}>
+                    {getCategoryLabel(c, lang)}
+                  </option>
+                ))}
               </select>
             </div>
 

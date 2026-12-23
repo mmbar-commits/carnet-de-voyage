@@ -1105,7 +1105,14 @@ export interface AssistantAddExpenseAction extends AssistantActionBase {
   type: 'add_expense';
   dayId?: string;
   title: string;
-  category?: 'activites' | 'repas' | 'transports' | 'shopping';
+  category?:
+    | 'activites'
+    | 'repas'
+    | 'courses'
+    | 'transports'
+    | 'shopping'
+    | 'cadeaux'
+    | 'extras';
   amountGbp: number;
   paid?: boolean;
   forAll?: boolean;

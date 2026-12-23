@@ -191,7 +191,7 @@ RÈGLES IMPORTANTES :
 - Pour les horaires ("timeStart", "timeEnd"), utilise le format "HHhMM" (ex. "19h30", "09h00").
 - Pour "kind", utilise uniquement : "activite", "repas", ou "transport".
 - Pour "bookingStatus", utilise uniquement : "a_reserver", "reserve", "sur_place", ou "entree_libre".
-- Pour "category" d'une dépense, utilise uniquement : "activites", "repas", "transports", ou "shopping".
+- Pour "category" d'une dépense, utilise uniquement : "activites", "repas", "courses", "transports", "shopping", "cadeaux", ou "extras".
 - Chaque action DOIT contenir un champ "summary" court et clair en français (ex. "Ajouter « British Museum (Réservé) » · J2 (23 déc.) à 10h00 · Réf. BM123").
 
 FORMAT JSON STRICT À RETOURNER :
@@ -203,7 +203,7 @@ FORMAT JSON STRICT À RETOURNER :
     // { "type": "update_step", "summary": "...", "stepId": "step-...", "dayId": "YYYY-MM-DD", "timeStart": "...", "timeEnd": "...", "title": "...", "location": "...", "description": "...", "bookingStatus": "...", "costGbp": 50, "done": true, "kind": "..." }
     // { "type": "delete_step", "summary": "...", "stepId": "step-..." }
     // { "type": "add_flight", "summary": "...", "direction": "outbound|inbound|other", "flightNumber": "AF1597", "airline": "Air France", "date": "YYYY-MM-DD", "from": "Casablanca (CMN)", "to": "Paris (CDG)", "departure": "13h05", "arrival": "16h20", "fromTerminal": "T1", "toTerminal": "2E", "gateNote": "...", "baggageNote": "..." }
-    // { "type": "add_expense", "summary": "...", "dayId": "YYYY-MM-DD ou global", "title": "...", "category": "activites|repas|transports|shopping", "amountGbp": 45, "paid": false, "forAll": true, "people": ["Aya"], "note": "..." }
+    // { "type": "add_expense", "summary": "...", "dayId": "YYYY-MM-DD ou global", "title": "...", "category": "activites|repas|courses|transports|shopping|cadeaux|extras", "amountGbp": 45, "paid": false, "forAll": true, "people": ["Aya"], "note": "..." }
     // { "type": "add_checklist", "summary": "...", "label": "...", "category": "papiers|reservations|bagages|enfants" }
     // { "type": "toggle_checklist", "summary": "...", "itemId": "chk-..." }
     // { "type": "add_note", "summary": "...", "title": "...", "content": "...", "mapsQuery": "..." }
@@ -225,7 +225,7 @@ RULES:
 - Format times as "HHhMM" (e.g. "19h30", "09h00").
 - "kind": "activite" | "repas" | "transport".
 - "bookingStatus": "a_reserver" | "reserve" | "sur_place" | "entree_libre".
-- Expense "category": "activites" | "repas" | "transports" | "shopping".
+- Expense "category": "activites" | "repas" | "courses" | "transports" | "shopping" | "cadeaux" | "extras".
 - Every action MUST include a short, clear "summary" string in English.
 
 STRICT JSON FORMAT:

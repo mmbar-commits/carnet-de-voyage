@@ -305,11 +305,18 @@ export function ExpenseModal({
                 className="w-full rounded-xl border border-[#ECE7DE] bg-white px-3 py-2.5 font-normal text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
               >
                 <option value="">{t.budget.unspecified}</option>
-                {paymentOptions.map((method) => (
-                  <option key={method} value={method}>
-                    {method}
-                  </option>
-                ))}
+                {paymentOptions.map((method) => {
+                  const owner = state.paymentMethodOwners?.[method];
+                  const label =
+                    owner && !method.toLowerCase().includes(owner.toLowerCase())
+                      ? `${method} (${owner})`
+                      : method;
+                  return (
+                    <option key={method} value={method}>
+                      {label}
+                    </option>
+                  );
+                })}
               </select>
             </div>
           </div>

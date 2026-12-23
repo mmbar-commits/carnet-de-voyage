@@ -309,6 +309,7 @@ export interface TripState {
   people: string[];
   travelerAges?: Record<string, number>;
   paymentMethods: string[];
+  paymentMethodOwners?: Record<string, string>;
   practicalNotes: PracticalNote[];
   flights?: TripFlight[];
   todos?: TripTodoItem[];

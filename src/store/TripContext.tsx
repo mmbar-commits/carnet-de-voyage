@@ -270,7 +270,9 @@ interface TripContextValue {
   addPerson: (name: string, age?: number) => void;
   updatePersonAge: (name: string, age?: number) => void;
   removePerson: (name: string) => void;
-  addPaymentMethod: (name: string) => void;
+  addPaymentMethod: (name: string, owner?: string) => void;
+  renamePaymentMethod: (oldName: string, newName: string) => void;
+  setPaymentMethodOwner: (name: string, owner?: string) => void;
   removePaymentMethod: (name: string) => void;
 
   // Practical notes & Flights
@@ -2649,6 +2651,14 @@ export function TripProvider({ children }: { children: ReactNode }) {
               people: nextPeople && nextPeople.length > 0 ? nextPeople : undefined,
             };
           }),
+          paymentMethodOwners: (() => {
+            if (!prev.paymentMethodOwners) return undefined;
+            const nextOwners: Record<string, string> = {};
+            for (const [method, owner] of Object.entries(prev.paymentMethodOwners)) {
+              if (owner !== name) nextOwners[method] = owner;
+            }
+            return Object.keys(nextOwners).length > 0 ? nextOwners : undefined;
+          })(),
         };
       });
       notifyTripChange({
@@ -2662,8 +2672,9 @@ export function TripProvider({ children }: { children: ReactNode }) {
   );
 
   const addPaymentMethod = useCallback(
-    (rawName: string) => {
+    (rawName: string, rawOwner?: string) => {
       const name = rawName.trim();
+      const owner = rawOwner?.trim() || undefined;
       if (!name) return;
       const alreadyExists = bundleRef.current.state.paymentMethods.some(
         (m) => m.toLowerCase() === name.toLowerCase()
@@ -2673,14 +2684,95 @@ export function TripProvider({ children }: { children: ReactNode }) {
         if (prev.paymentMethods.some((m) => m.toLowerCase() === name.toLowerCase())) {
           return prev;
         }
+        const nextOwners = { ...(prev.paymentMethodOwners ?? {}) };
+        if (owner) nextOwners[name] = owner;
         return {
           ...prev,
           paymentMethods: [...prev.paymentMethods, name],
+          paymentMethodOwners:
+            Object.keys(nextOwners).length > 0 ? nextOwners : prev.paymentMethodOwners,
         };
       });
       notifyTripChange({
-        changeSummaryFr: `a ajouté le moyen de paiement « ${name} »`,
-        changeSummaryEn: `added payment method "${name}"`,
+        changeSummaryFr: owner
+          ? `a ajouté le moyen de paiement « ${name} » (${owner})`
+          : `a ajouté le moyen de paiement « ${name} »`,
+        changeSummaryEn: owner
+          ? `added payment method "${name}" (${owner})`
+          : `added payment method "${name}"`,
+        sectionLabel: 'Infos',
+        tab: 'infos',
+        isBudgetChange: true,
+      });
+    },
+    [mutate, notifyTripChange]
+  );
+
+  const renamePaymentMethod = useCallback(
+    (oldName: string, rawNewName: string) => {
+      const newName = rawNewName.trim();
+      if (!newName || newName === oldName) return;
+      const conflict = bundleRef.current.state.paymentMethods.some(
+        (m) => m !== oldName && m.toLowerCase() === newName.toLowerCase()
+      );
+      if (conflict) return;
+      mutate((prev) => {
+        if (
+          prev.paymentMethods.some(
+            (m) => m !== oldName && m.toLowerCase() === newName.toLowerCase()
+          )
+        ) {
+          return prev;
+        }
+        const nextOwners = { ...(prev.paymentMethodOwners ?? {}) };
+        if (oldName in nextOwners) {
+          nextOwners[newName] = nextOwners[oldName];
+          delete nextOwners[oldName];
+        }
+        return {
+          ...prev,
+          paymentMethods: prev.paymentMethods.map((m) => (m === oldName ? newName : m)),
+          paymentMethodOwners:
+            Object.keys(nextOwners).length > 0 ? nextOwners : undefined,
+          expenses: prev.expenses.map((e) =>
+            e.paymentMethod === oldName ? { ...e, paymentMethod: newName } : e
+          ),
+        };
+      });
+      notifyTripChange({
+        changeSummaryFr: `a renommé « ${oldName} » en « ${newName} »`,
+        changeSummaryEn: `renamed "${oldName}" to "${newName}"`,
+        sectionLabel: 'Infos',
+        tab: 'infos',
+        isBudgetChange: true,
+      });
+    },
+    [mutate, notifyTripChange]
+  );
+
+  const setPaymentMethodOwner = useCallback(
+    (name: string, rawOwner?: string) => {
+      const owner = rawOwner?.trim() || undefined;
+      mutate((prev) => {
+        const nextOwners = { ...(prev.paymentMethodOwners ?? {}) };
+        if (owner) {
+          nextOwners[name] = owner;
+        } else {
+          delete nextOwners[name];
+        }
+        return {
+          ...prev,
+          paymentMethodOwners:
+            Object.keys(nextOwners).length > 0 ? nextOwners : undefined,
+        };
+      });
+      notifyTripChange({
+        changeSummaryFr: owner
+          ? `a associé « ${name} » à ${owner}`
+          : `a dissocié la personne de « ${name} »`,
+        changeSummaryEn: owner
+          ? `assigned "${name}" to ${owner}`
+          : `unassigned owner from "${name}"`,
         sectionLabel: 'Infos',
         tab: 'infos',
         isBudgetChange: true,
@@ -2691,13 +2783,19 @@ export function TripProvider({ children }: { children: ReactNode }) {
 
   const removePaymentMethod = useCallback(
     (name: string) => {
-      mutate((prev) => ({
-        ...prev,
-        paymentMethods: prev.paymentMethods.filter((m) => m !== name),
-        expenses: prev.expenses.map((e) =>
-          e.paymentMethod === name ? { ...e, paymentMethod: undefined } : e
-        ),
-      }));
+      mutate((prev) => {
+        const nextOwners = { ...(prev.paymentMethodOwners ?? {}) };
+        delete nextOwners[name];
+        return {
+          ...prev,
+          paymentMethods: prev.paymentMethods.filter((m) => m !== name),
+          paymentMethodOwners:
+            Object.keys(nextOwners).length > 0 ? nextOwners : undefined,
+          expenses: prev.expenses.map((e) =>
+            e.paymentMethod === name ? { ...e, paymentMethod: undefined } : e
+          ),
+        };
+      });
       notifyTripChange({
         changeSummaryFr: `a supprimé le moyen de paiement « ${name} »`,
         changeSummaryEn: `removed payment method "${name}"`,
@@ -3410,6 +3508,8 @@ export function TripProvider({ children }: { children: ReactNode }) {
       updatePersonAge,
       removePerson,
       addPaymentMethod,
+      renamePaymentMethod,
+      setPaymentMethodOwner,
       removePaymentMethod,
       addPracticalNote,
       updatePracticalNote,
@@ -3508,6 +3608,8 @@ export function TripProvider({ children }: { children: ReactNode }) {
       updatePersonAge,
       removePerson,
       addPaymentMethod,
+      renamePaymentMethod,
+      setPaymentMethodOwner,
       removePaymentMethod,
       addPracticalNote,
       updatePracticalNote,

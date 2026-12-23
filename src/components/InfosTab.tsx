@@ -28,6 +28,7 @@ import {
   Upload,
   User,
   Users,
+  X,
 } from 'lucide-react';
 import {
   CURRENCY_OPTIONS,
@@ -142,6 +143,8 @@ export function InfosTab() {
     updatePersonAge,
     removePerson,
     addPaymentMethod,
+    renamePaymentMethod,
+    setPaymentMethodOwner,
     removePaymentMethod,
     addPracticalNote,
     updatePracticalNote,
@@ -189,6 +192,9 @@ export function InfosTab() {
   const [editingAgePerson, setEditingAgePerson] = useState<string | null>(null);
   const [editingAgeValue, setEditingAgeValue] = useState('');
   const [newPaymentName, setNewPaymentName] = useState('');
+  const [newPaymentOwner, setNewPaymentOwner] = useState('');
+  const [editingPaymentMethod, setEditingPaymentMethod] = useState<string | null>(null);
+  const [editingPaymentDraft, setEditingPaymentDraft] = useState('');
   const [showAddNoteForm, setShowAddNoteForm] = useState(false);
   const [newNoteTitle, setNewNoteTitle] = useState('');
   const [newNoteContent, setNewNoteContent] = useState('');
@@ -412,8 +418,23 @@ export function InfosTab() {
   const handlePaymentSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!canEdit || !newPaymentName.trim()) return;
-    addPaymentMethod(newPaymentName);
+    addPaymentMethod(newPaymentName, newPaymentOwner || undefined);
     setNewPaymentName('');
+    setNewPaymentOwner('');
+  };
+
+  const startEditPayment = (method: string) => {
+    setEditingPaymentMethod(method);
+    setEditingPaymentDraft(method);
+  };
+
+  const commitRenamePayment = (oldName: string) => {
+    const trimmed = editingPaymentDraft.trim();
+    if (trimmed && trimmed !== oldName) {
+      renamePaymentMethod(oldName, trimmed);
+    }
+    setEditingPaymentMethod(null);
+    setEditingPaymentDraft('');
   };
 
   const handleAddNoteSubmit = (e: FormEvent) => {
@@ -1410,31 +1431,124 @@ export function InfosTab() {
                 {t.infos.paymentsDesc}
               </p>
 
-              <div className="flex flex-wrap gap-2">
-                {state.paymentMethods.map((method) => (
-                  <span
-                    key={method}
-                    className={`inline-flex items-center gap-1.5 rounded-full border border-[#ECE7DE] bg-[#FAF8F4] py-1 pl-3 text-[12.5px] font-normal text-[#143B2B] ${
-                      canEdit ? 'pr-2' : 'pr-3'
-                    }`}
-                  >
-                    <span>{method}</span>
-                    {canEdit && (
-                      <button
-                        type="button"
-                        onClick={() => removePaymentMethod(method)}
-                        aria-label={`Remove ${method}`}
-                        className="rounded-full p-0.5 text-[#5F7067]/70 hover:text-[#7C2D36]"
-                      >
-                        <Trash2 className="h-3 w-3 stroke-[1.5]" />
-                      </button>
-                    )}
-                  </span>
-                ))}
+              <div className="space-y-2">
+                {state.paymentMethods.map((method) => {
+                  const owner = state.paymentMethodOwners?.[method] ?? '';
+                  const isEditing = editingPaymentMethod === method;
+                  const travelerOptions = state.people.filter(
+                    (p) =>
+                      p.trim().toLowerCase() !== 'famille' &&
+                      p.trim().toLowerCase() !== 'tous' &&
+                      p.trim().toLowerCase() !== 'everyone'
+                  );
+                  return (
+                    <div
+                      key={method}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2 text-[12.5px] text-[#143B2B]"
+                    >
+                      {isEditing ? (
+                        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                          <input
+                            type="text"
+                            autoFocus
+                            value={editingPaymentDraft}
+                            onChange={(e) => setEditingPaymentDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                commitRenamePayment(method);
+                              } else if (e.key === 'Escape') {
+                                setEditingPaymentMethod(null);
+                              }
+                            }}
+                            className="min-w-0 flex-1 rounded-lg border border-[#143B2B] bg-white px-2.5 py-1 text-[12.5px] font-normal text-[#143B2B] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => commitRenamePayment(method)}
+                            aria-label={t.save}
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#143B2B] text-[#FAF8F4]"
+                          >
+                            <Check className="h-3.5 w-3.5 stroke-[2]" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingPaymentMethod(null)}
+                            aria-label={t.cancel}
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#ECE7DE] bg-white text-[#5F7067]"
+                          >
+                            <X className="h-3.5 w-3.5 stroke-[1.6]" />
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <span className="min-w-0 flex-1 truncate font-normal text-[#143B2B]">
+                            {method}
+                          </span>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {canEdit ? (
+                              <select
+                                aria-label={
+                                  lang === 'fr'
+                                    ? `Personne associée à ${method}`
+                                    : `Owner for ${method}`
+                                }
+                                value={owner}
+                                onChange={(e) =>
+                                  setPaymentMethodOwner(method, e.target.value || undefined)
+                                }
+                                className="max-w-[110px] truncate rounded-lg border border-[#ECE7DE] bg-white px-2 py-1 text-[11px] font-light text-[#5F7067] focus:border-[#143B2B] focus:outline-none"
+                              >
+                                <option value="">
+                                  {lang === 'fr' ? 'Personne…' : 'Person…'}
+                                </option>
+                                {travelerOptions.map((p) => (
+                                  <option key={p} value={p}>
+                                    {p}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              owner && (
+                                <span className="rounded-full bg-[#F5F1E8] px-2 py-0.5 text-[11px] font-light text-[#5F7067]">
+                                  {owner}
+                                </span>
+                              )
+                            )}
+                            {canEdit && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => startEditPayment(method)}
+                                  aria-label={
+                                    lang === 'fr'
+                                      ? `Renommer ${method}`
+                                      : `Rename ${method}`
+                                  }
+                                  className="flex h-7 w-7 items-center justify-center rounded-lg text-[#5F7067]/80 hover:bg-white hover:text-[#143B2B]"
+                                >
+                                  <Pencil className="h-3.5 w-3.5 stroke-[1.5]" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => removePaymentMethod(method)}
+                                  aria-label={`Remove ${method}`}
+                                  className="flex h-7 w-7 items-center justify-center rounded-lg text-[#5F7067]/70 hover:bg-white hover:text-[#7C2D36]"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5 stroke-[1.5]" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
 
               {canEdit && (
-                <form onSubmit={handlePaymentSubmit} className="flex gap-2 pt-1">
+                <form onSubmit={handlePaymentSubmit} className="flex items-center gap-2 pt-1">
                   <input
                     id="new-payment-input"
                     type="text"
@@ -1443,6 +1557,27 @@ export function InfosTab() {
                     placeholder={t.infos.paymentsPlaceholder}
                     className="min-w-0 flex-1 rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2 text-[12.5px] font-light text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
                   />
+                  <select
+                    id="new-payment-owner"
+                    aria-label={lang === 'fr' ? 'Personne associée' : 'Assigned person'}
+                    value={newPaymentOwner}
+                    onChange={(e) => setNewPaymentOwner(e.target.value)}
+                    className="max-w-[105px] shrink-0 rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-2 py-2 text-[12px] font-light text-[#5F7067] focus:border-[#143B2B] focus:outline-none"
+                  >
+                    <option value="">{lang === 'fr' ? 'Personne…' : 'Person…'}</option>
+                    {state.people
+                      .filter(
+                        (p) =>
+                          p.trim().toLowerCase() !== 'famille' &&
+                          p.trim().toLowerCase() !== 'tous' &&
+                          p.trim().toLowerCase() !== 'everyone'
+                      )
+                      .map((p) => (
+                        <option key={p} value={p}>
+                          {p}
+                        </option>
+                      ))}
+                  </select>
                   <button
                     id="add-payment-submit"
                     type="submit"

@@ -343,6 +343,16 @@ export function migrateTripState(
       ? [...PAYMENT_METHODS]
       : [...DEFAULT_CUSTOM_PAYMENT_METHODS];
 
+  const rawPaymentMethodOwners = (parsed as Partial<TripState>).paymentMethodOwners;
+  const paymentMethodOwners: Record<string, string> = {};
+  if (rawPaymentMethodOwners && typeof rawPaymentMethodOwners === 'object') {
+    for (const [k, v] of Object.entries(rawPaymentMethodOwners)) {
+      if (typeof k === 'string' && k.trim() && typeof v === 'string' && v.trim()) {
+        paymentMethodOwners[k.trim()] = v.trim();
+      }
+    }
+  }
+
   const practicalNotes = sanitizePracticalNotes(
     (parsed as Partial<TripState>).practicalNotes
   );
@@ -492,6 +502,9 @@ export function migrateTripState(
     people,
     ...(Object.keys(travelerAges).length > 0 ? { travelerAges } : { travelerAges: undefined }),
     paymentMethods,
+    ...(Object.keys(paymentMethodOwners).length > 0
+      ? { paymentMethodOwners }
+      : { paymentMethodOwners: undefined }),
     practicalNotes,
     flights,
     todos,

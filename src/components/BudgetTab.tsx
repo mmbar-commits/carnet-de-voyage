@@ -216,9 +216,14 @@ export function BudgetTab() {
     const orderedMethods = [...state.paymentMethods, ...Array.from(extras)];
     const groups = orderedMethods.map((method) => {
       const items = sortedExpenses.filter((e) => e.paymentMethod === method);
+      const owner = state.paymentMethodOwners?.[method];
+      const title =
+        owner && !method.toLowerCase().includes(owner.toLowerCase())
+          ? `${method} · ${owner}`
+          : method;
       return {
         id: method,
-        title: method,
+        title,
         items,
         subtotalGbp: items.reduce((sum, i) => sum + i.amountGbp, 0),
       };
@@ -233,7 +238,7 @@ export function BudgetTab() {
     });
 
     return groups;
-  }, [sortedExpenses, state.paymentMethods, t.budget.unspecified]);
+  }, [sortedExpenses, state.paymentMethods, state.paymentMethodOwners, t.budget.unspecified]);
 
   const peopleGroups = useMemo(() => {
     const known = new Set<string>(state.people);

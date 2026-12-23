@@ -1762,10 +1762,20 @@ export function TripProvider({ children }: { children: ReactNode }) {
   const toggleStepDone = useCallback(
     (stepId: string) => {
       const existing = bundleRef.current.state.steps.find((s) => s.id === stepId);
-      mutate((prev) => ({
-        ...prev,
-        steps: prev.steps.map((s) => (s.id === stepId ? { ...s, done: !s.done } : s)),
-      }));
+      mutate((prev) => {
+        const target = prev.steps.find((s) => s.id === stepId);
+        if (!target) return prev;
+        const nextDone = !target.done;
+        return {
+          ...prev,
+          steps: prev.steps.map((s) => (s.id === stepId ? { ...s, done: nextDone } : s)),
+          expenses: nextDone
+            ? prev.expenses.map((e) =>
+                e.linkedStepId === stepId ? { ...e, paid: true } : e
+              )
+            : prev.expenses,
+        };
+      });
       if (existing) {
         const nextDone = !existing.done;
         notifyTripChange({
@@ -1871,7 +1881,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
               title: item.label.trim() ? `${newStep.title} — ${item.label.trim()}` : newStep.title,
               category: item.category ?? linkedCategory,
               amountGbp: item.amount,
-              paid: newStep.bookingStatus === 'reserve',
+              paid: newStep.bookingStatus === 'reserve' || Boolean(newStep.done),
               person: !forAll && assignedPeople?.length === 1 ? assignedPeople[0] : undefined,
               people: !forAll && assignedPeople && assignedPeople.length > 0 ? assignedPeople : undefined,
               forAll: forAll || undefined,
@@ -1887,7 +1897,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
             title: newStep.title,
             category: linkedCategory,
             amountGbp: newStep.costGbp,
-            paid: newStep.bookingStatus === 'reserve',
+            paid: newStep.bookingStatus === 'reserve' || Boolean(newStep.done),
             note: newStep.costNote || 'Ajouté depuis le Planning',
             linkedStepId: newStepId,
             isTowerHamletsBenefit: newStep.isTowerHamletsBenefit,
@@ -1982,7 +1992,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
                 : updatedStep.title,
               category: item.category ?? linkedCategory,
               amountGbp: item.amount,
-              paid: old ? old.paid : updatedStep.bookingStatus === 'reserve',
+              paid: Boolean(updatedStep.done) || (old ? old.paid : updatedStep.bookingStatus === 'reserve'),
               paymentMethod: old?.paymentMethod,
               person: !forAll && assignedPeople?.length === 1 ? assignedPeople[0] : undefined,
               people:
@@ -2012,6 +2022,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
                     title: updatedStep.title,
                     category: linkedCategory,
                     amountGbp: updatedStep.costGbp,
+                    paid: Boolean(updatedStep.done) || singleLinked.paid,
                     note: updatedStep.costNote ?? singleLinked.note,
                   }
                 : {
@@ -2020,7 +2031,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
                     title: updatedStep.title,
                     category: linkedCategory,
                     amountGbp: updatedStep.costGbp,
-                    paid: updatedStep.bookingStatus === 'reserve',
+                    paid: updatedStep.bookingStatus === 'reserve' || Boolean(updatedStep.done),
                     note: updatedStep.costNote || 'Lié au Planning',
                     linkedStepId: stepId,
                   },

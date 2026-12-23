@@ -49,6 +49,7 @@ const BOOKING_OPTIONS: BookingStatus[] = [
 ];
 
 const EXPENSE_CATEGORIES: ExpenseCategory[] = [
+  'logement',
   'activites',
   'repas',
   'courses',

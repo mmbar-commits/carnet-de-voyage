@@ -1106,6 +1106,7 @@ export interface AssistantAddExpenseAction extends AssistantActionBase {
   dayId?: string;
   title: string;
   category?:
+    | 'logement'
     | 'activites'
     | 'repas'
     | 'courses'

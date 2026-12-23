@@ -24,6 +24,7 @@ import { parseStepStartMinutes } from '../utils/tripDay';
 import { ExpenseModal } from './ExpenseModal';
 
 const ALL_CATEGORIES: ExpenseCategory[] = [
+  'logement',
   'activites',
   'repas',
   'courses',
@@ -210,7 +211,7 @@ export function BudgetTab() {
         items,
         subtotalGbp: items.reduce((sum, i) => sum + i.amountGbp, 0),
       };
-    });
+    }).sort((a, b) => b.subtotalGbp - a.subtotalGbp);
   }, [sortedExpenses, lang]);
 
   const paymentGroups = useMemo(() => {
@@ -246,7 +247,7 @@ export function BudgetTab() {
       subtotalGbp: unspecifiedItems.reduce((sum, i) => sum + i.amountGbp, 0),
     });
 
-    return groups;
+    return groups.sort((a, b) => b.subtotalGbp - a.subtotalGbp);
   }, [sortedExpenses, state.paymentMethods, state.paymentMethodOwners, t.budget.unspecified]);
 
   const payerGroups = useMemo(() => {
@@ -292,7 +293,7 @@ export function BudgetTab() {
       subtotalGbp: unspecifiedItems.reduce((sum, i) => sum + i.amountGbp, 0),
     });
 
-    return groups;
+    return groups.sort((a, b) => b.subtotalGbp - a.subtotalGbp);
   }, [
     sortedExpenses,
     state.paymentMethodOwners,
@@ -400,7 +401,7 @@ export function BudgetTab() {
       subtotalGbp: unspecifiedItems.reduce((sum, i) => sum + i.shareGbp, 0),
     });
 
-    return groups;
+    return groups.sort((a, b) => b.subtotalGbp - a.subtotalGbp);
   }, [sortedExpenses, state.people, state.externalPeople, t.budget.unspecified, lang]);
 
   const allDaysExpanded = dayGroups.every((g) => Boolean(expandedDays[g.id]));

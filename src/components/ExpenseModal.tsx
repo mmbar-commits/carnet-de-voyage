@@ -275,6 +275,7 @@ export function ExpenseModal({
               >
                 {(
                   [
+                    'logement',
                     'activites',
                     'repas',
                     'courses',

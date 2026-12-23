@@ -11,6 +11,7 @@ export type BookingStatus =
   | 'entree_libre';
 
 export type ExpenseCategory =
+  | 'logement'
   | 'activites'
   | 'repas'
   | 'courses'

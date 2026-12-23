@@ -967,6 +967,7 @@ export function getCategoryLabel(
 ): string {
   const map: Record<Language, Record<ExpenseCategory, { full: string; short: string }>> = {
     fr: {
+      logement: { full: 'Logement', short: 'Logement' },
       activites: { full: 'Activités', short: 'Activités' },
       repas: { full: 'Repas', short: 'Repas' },
       courses: { full: 'Courses', short: 'Courses' },
@@ -976,6 +977,7 @@ export function getCategoryLabel(
       extras: { full: 'Extras', short: 'Extras' },
     },
     en: {
+      logement: { full: 'Accommodation', short: 'Lodging' },
       activites: { full: 'Activities', short: 'Activities' },
       repas: { full: 'Meals', short: 'Meals' },
       courses: { full: 'Groceries', short: 'Groceries' },

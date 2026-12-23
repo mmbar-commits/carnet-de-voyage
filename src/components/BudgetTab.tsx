@@ -15,6 +15,7 @@ import { useTrip } from '../store/TripContext';
 import type { DisplayCurrency, Expense, ExpenseCategory, TripDay } from '../types/trip';
 import {
   formatExpensePeopleLabel,
+  getIndividualTravelers,
   resolveExpensePeople,
 } from '../utils/expensePeople';
 import { parseStepStartMinutes } from '../utils/tripDay';
@@ -66,6 +67,9 @@ export function BudgetTab() {
   const [expandedPayments, setExpandedPayments] = useState<
     Record<string, boolean>
   >({});
+  const [expandedPayers, setExpandedPayers] = useState<Record<string, boolean>>(
+    {}
+  );
   const [expandedPeople, setExpandedPeople] = useState<Record<string, boolean>>(
     {}
   );
@@ -240,18 +244,87 @@ export function BudgetTab() {
     return groups;
   }, [sortedExpenses, state.paymentMethods, state.paymentMethodOwners, t.budget.unspecified]);
 
+  const payerGroups = useMemo(() => {
+    const ownersMap = state.paymentMethodOwners ?? {};
+    const externalSet = new Set<string>(state.externalPeople ?? []);
+    const activeOwners = new Set<string>();
+
+    for (const owner of Object.values(ownersMap)) {
+      if (owner && owner.trim()) activeOwners.add(owner.trim());
+    }
+
+    const individualTravelers = getIndividualTravelers(state.people);
+    const orderedPayers = Array.from(
+      new Set([
+        ...individualTravelers.filter((p) => activeOwners.has(p)),
+        ...(state.externalPeople ?? []).filter((p) => activeOwners.has(p)),
+        ...Array.from(activeOwners),
+      ])
+    );
+
+    const groups = orderedPayers.map((payerName) => {
+      const items = sortedExpenses.filter(
+        (e) => e.paymentMethod && ownersMap[e.paymentMethod] === payerName
+      );
+      const isExternal = externalSet.has(payerName);
+      return {
+        id: payerName,
+        title: isExternal
+          ? `${payerName} · ${lang === 'fr' ? 'Hors voyage' : 'Non-traveler'}`
+          : payerName,
+        items,
+        subtotalGbp: items.reduce((sum, i) => sum + i.amountGbp, 0),
+      };
+    });
+
+    const unspecifiedItems = sortedExpenses.filter(
+      (e) => !e.paymentMethod || !ownersMap[e.paymentMethod]
+    );
+    groups.push({
+      id: 'non_precise_payer',
+      title: t.budget.unspecified,
+      items: unspecifiedItems,
+      subtotalGbp: unspecifiedItems.reduce((sum, i) => sum + i.amountGbp, 0),
+    });
+
+    return groups;
+  }, [
+    sortedExpenses,
+    state.paymentMethodOwners,
+    state.people,
+    state.externalPeople,
+    t.budget.unspecified,
+    lang,
+  ]);
+
   const peopleGroups = useMemo(() => {
-    const known = new Set<string>(state.people);
+    const individualTravelers = getIndividualTravelers(state.people);
+    const externalList = state.externalPeople ?? [];
+    const externalSet = new Set<string>(externalList);
+    const known = new Set<string>([...individualTravelers, ...externalList]);
     const extras = new Set<string>();
-    const forAllItems: Expense[] = [];
-    const unspecifiedItems: Expense[] = [];
+    const unspecifiedItems: Array<{
+      exp: Expense;
+      shareGbp: number;
+      isDistributed: boolean;
+    }> = [];
 
     for (const exp of sortedExpenses) {
       const resolved = resolveExpensePeople(exp);
       if (resolved.forAll) {
-        forAllItems.push(exp);
+        if (individualTravelers.length === 0) {
+          unspecifiedItems.push({
+            exp,
+            shareGbp: exp.amountGbp,
+            isDistributed: false,
+          });
+        }
       } else if (resolved.people.length === 0) {
-        unspecifiedItems.push(exp);
+        unspecifiedItems.push({
+          exp,
+          shareGbp: exp.amountGbp,
+          isDistributed: false,
+        });
       } else {
         for (const p of resolved.people) {
           if (!known.has(p)) extras.add(p);
@@ -262,41 +335,55 @@ export function BudgetTab() {
     const groups: Array<{
       id: string;
       title: string;
-      items: Expense[];
+      entries: Array<{
+        exp: Expense;
+        shareGbp: number;
+        isDistributed: boolean;
+      }>;
       subtotalGbp: number;
     }> = [];
 
-    if (forAllItems.length > 0) {
-      groups.push({
-        id: '__all_travelers__',
-        title: lang === 'fr' ? 'Tous les voyageurs' : 'All travellers',
-        items: forAllItems,
-        subtotalGbp: forAllItems.reduce((sum, i) => sum + i.amountGbp, 0),
-      });
-    }
-
-    const externalList = state.externalPeople ?? [];
-    const externalSet = new Set<string>(externalList);
     const orderedPeople = Array.from(
-      new Set([...state.people, ...externalList, ...Array.from(extras)])
+      new Set([...individualTravelers, ...externalList, ...Array.from(extras)])
     );
+    const travelerSet = new Set<string>(individualTravelers);
+
     for (const personName of orderedPeople) {
-      const items: Expense[] = [];
+      const entries: Array<{
+        exp: Expense;
+        shareGbp: number;
+        isDistributed: boolean;
+      }> = [];
       let subtotalGbp = 0;
+
       for (const exp of sortedExpenses) {
         const resolved = resolveExpensePeople(exp);
-        if (!resolved.forAll && resolved.people.includes(personName)) {
-          items.push(exp);
-          subtotalGbp += exp.amountGbp / resolved.people.length;
+        if (resolved.forAll && travelerSet.has(personName) && individualTravelers.length > 0) {
+          const share = exp.amountGbp / individualTravelers.length;
+          entries.push({
+            exp,
+            shareGbp: share,
+            isDistributed: individualTravelers.length > 1,
+          });
+          subtotalGbp += share;
+        } else if (!resolved.forAll && resolved.people.includes(personName)) {
+          const share = exp.amountGbp / resolved.people.length;
+          entries.push({
+            exp,
+            shareGbp: share,
+            isDistributed: resolved.people.length > 1,
+          });
+          subtotalGbp += share;
         }
       }
+
       const isExternal = externalSet.has(personName);
       groups.push({
         id: personName,
         title: isExternal
           ? `${personName} · ${lang === 'fr' ? 'Hors voyage' : 'Non-traveler'}`
           : personName,
-        items,
+        entries,
         subtotalGbp: Math.round(subtotalGbp * 100) / 100,
       });
     }
@@ -304,8 +391,8 @@ export function BudgetTab() {
     groups.push({
       id: 'non_precise_person',
       title: t.budget.unspecified,
-      items: unspecifiedItems,
-      subtotalGbp: unspecifiedItems.reduce((sum, i) => sum + i.amountGbp, 0),
+      entries: unspecifiedItems,
+      subtotalGbp: unspecifiedItems.reduce((sum, i) => sum + i.shareGbp, 0),
     });
 
     return groups;
@@ -322,7 +409,13 @@ export function BudgetTab() {
 
   const renderExpenseRow = (
     item: Expense,
-    options?: { showDay?: boolean; showCategory?: boolean; keyPrefix?: string }
+    options?: {
+      showDay?: boolean;
+      showCategory?: boolean;
+      keyPrefix?: string;
+      displayAmountGbp?: number;
+      isDistributed?: boolean;
+    }
   ) => {
     const dayObj = item.dayId !== 'global' ? dayMap[item.dayId] : undefined;
     const dl = dayObj ? getDayLabel(dayObj, lang) : undefined;
@@ -331,6 +424,7 @@ export function BudgetTab() {
         ? `${lang === 'fr' ? 'J' : 'D'}${dayObj.dayNumber} · ${dl.dateShort}`
         : t.budget.globalBadge;
     const assignedLabel = formatExpensePeopleLabel(item, lang);
+    const shownAmountGbp = options?.displayAmountGbp ?? item.amountGbp;
 
     return (
       <li
@@ -370,6 +464,11 @@ export function BudgetTab() {
               }`}
             >
               {item.title}
+              {options?.isDistributed && (
+                <span className="ml-1 font-light tabular-nums text-[#5F7067]">
+                  ({formatPrimary(item.amountGbp)})
+                </span>
+              )}
             </p>
             <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-light text-[#5F7067]">
               <span>{item.paid ? t.budget.paid : t.budget.plannedStatus}</span>
@@ -395,11 +494,11 @@ export function BudgetTab() {
         <div className="flex shrink-0 items-center gap-2">
           <div className="text-right tabular-nums">
             <p className="text-[13px] font-medium text-[#143B2B]">
-              {formatPrimary(item.amountGbp)}
+              {formatPrimary(shownAmountGbp)}
             </p>
             {!sameCurrency && (
               <p className="text-[10.5px] font-light text-[#5F7067]">
-                {formatSecondary(item.amountGbp)}
+                {formatSecondary(shownAmountGbp)}
               </p>
             )}
           </div>
@@ -863,26 +962,26 @@ export function BudgetTab() {
         })}
       </div>
 
-      {/* 4. Par personne */}
-      <div id="budget-section-people" className="space-y-2.5 pt-2">
+      {/* 4. Par payeur */}
+      <div id="budget-section-payers" className="space-y-2.5 pt-2">
         <h3 className="font-editorial text-[22px] font-normal text-[#143B2B]">
-          {t.budget.byPerson}
+          {lang === 'fr' ? 'Par payeur' : 'By payer'}
         </h3>
 
-        {peopleGroups.map((group) => {
-          const isOpen = Boolean(expandedPeople[group.id]);
+        {payerGroups.map((group) => {
+          const isOpen = Boolean(expandedPayers[group.id]);
 
           return (
             <div
               key={group.id}
-              id={`budget-person-group-${group.id}`}
+              id={`budget-payer-group-${group.id}`}
               className="ivy-card overflow-hidden rounded-2xl"
             >
               <button
                 type="button"
-                id={`budget-person-toggle-${group.id}`}
+                id={`budget-payer-toggle-${group.id}`}
                 onClick={() =>
-                  setExpandedPeople((prev) => ({
+                  setExpandedPayers((prev) => ({
                     ...prev,
                     [group.id]: !prev[group.id],
                   }))
@@ -930,7 +1029,88 @@ export function BudgetTab() {
                         renderExpenseRow(item, {
                           showDay: true,
                           showCategory: true,
+                          keyPrefix: `payer-${group.id}`,
+                        })
+                      )}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* 5. Par personne / voyageur */}
+      <div id="budget-section-people" className="space-y-2.5 pt-2">
+        <h3 className="font-editorial text-[22px] font-normal text-[#143B2B]">
+          {t.budget.byPerson}
+        </h3>
+
+        {peopleGroups.map((group) => {
+          const isOpen = Boolean(expandedPeople[group.id]);
+
+          return (
+            <div
+              key={group.id}
+              id={`budget-person-group-${group.id}`}
+              className="ivy-card overflow-hidden rounded-2xl"
+            >
+              <button
+                type="button"
+                id={`budget-person-toggle-${group.id}`}
+                onClick={() =>
+                  setExpandedPeople((prev) => ({
+                    ...prev,
+                    [group.id]: !prev[group.id],
+                  }))
+                }
+                aria-expanded={isOpen}
+                className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left"
+              >
+                <div className="min-w-0">
+                  <span className="font-editorial text-[19px] font-normal text-[#143B2B]">
+                    {group.title}
+                  </span>
+                  <span className="ml-2 text-[11px] font-light text-[#5F7067]">
+                    ({group.entries.length})
+                  </span>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2.5">
+                  <div className="text-right tabular-nums">
+                    <p className="text-[14px] font-medium text-[#143B2B]">
+                      {formatPrimary(group.subtotalGbp)}
+                    </p>
+                    {!sameCurrency && (
+                      <p className="text-[10.5px] font-light text-[#5F7067]">
+                        {formatSecondary(group.subtotalGbp)}
+                      </p>
+                    )}
+                  </div>
+                  {isOpen ? (
+                    <ChevronUp className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
+                  )}
+                </div>
+              </button>
+
+              {isOpen && (
+                <div className="border-t border-[#F2EDE4] bg-[#FDFCF9] px-4 py-3">
+                  {group.entries.length === 0 ? (
+                    <p className="py-1 text-center text-[12px] font-light text-[#5F7067]">
+                      {t.budget.noExpense}
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-[#F2EDE4]">
+                      {group.entries.map((entry) =>
+                        renderExpenseRow(entry.exp, {
+                          showDay: true,
+                          showCategory: true,
                           keyPrefix: `person-${group.id}`,
+                          displayAmountGbp: entry.shareGbp,
+                          isDistributed: entry.isDistributed,
                         })
                       )}
                     </ul>

@@ -113,20 +113,26 @@ export function StepCard({
       id={`step-card-${step.id}`}
       data-kind={isMeal ? 'repas' : isTransport ? 'transport' : 'activite'}
       data-transport-mode={isTransport ? transportMode : undefined}
-      className={`rounded-2xl border px-4 transition-opacity ${
-        isMeal
-          ? 'border-[#E6D4B8] bg-[#FBF5EA] py-3.5'
-          : isTransport
-            ? 'border-[#D4DFD9] bg-[#F5F9F7] py-3.5'
-            : 'ivy-card py-4'
-      } ${step.done ? 'opacity-60' : ''}`}
+      className={`rounded-2xl border px-4 transition-colors ${
+        step.done
+          ? 'border-[#EFECE5] bg-white py-3.5'
+          : isMeal
+            ? 'border-[#E6D4B8] bg-[#FBF5EA] py-3.5'
+            : isTransport
+              ? 'border-[#D4DFD9] bg-[#F5F9F7] py-3.5'
+              : 'ivy-card py-4'
+      }`}
     >
       {/* Top quiet row */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span
             className={`text-[12px] font-normal tabular-nums ${
-              isMeal ? 'text-[#8C6226]' : 'text-[#8F7038]'
+              step.done
+                ? 'text-[#A3AEA8]'
+                : isMeal
+                  ? 'text-[#8C6226]'
+                  : 'text-[#8F7038]'
             }`}
           >
             {step.timeStart}
@@ -134,14 +140,26 @@ export function StepCard({
           </span>
 
           {isMeal && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#EFE1C6] px-2.5 py-0.5 text-[10.5px] font-medium text-[#7A531C]">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-medium ${
+                step.done
+                  ? 'bg-[#F2F4F2] text-[#8A9690]'
+                  : 'bg-[#EFE1C6] text-[#7A531C]'
+              }`}
+            >
               <UtensilsCrossed className="h-2.5 w-2.5 stroke-[1.7]" />
               <span>{t.meal}</span>
             </span>
           )}
 
           {isTransport && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#E4EFE9] px-2.5 py-0.5 text-[10.5px] font-medium text-[#143B2B]">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-medium ${
+                step.done
+                  ? 'bg-[#F2F4F2] text-[#8A9690]'
+                  : 'bg-[#E4EFE9] text-[#143B2B]'
+              }`}
+            >
               <TransportModeIcon
                 mode={transportMode}
                 className="h-2.5 w-2.5 stroke-[1.8]"
@@ -156,7 +174,9 @@ export function StepCard({
               id={`booking-btn-${step.id}`}
               onClick={onCycleBooking}
               className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium transition ${
-                BOOKING_STYLE[step.bookingStatus]
+                step.done
+                  ? 'border-[#E6EAE7] bg-[#F2F4F2] text-[#8A9690]'
+                  : BOOKING_STYLE[step.bookingStatus]
               }`}
             >
               {getBookingLabel(step.bookingStatus, lang)}
@@ -164,7 +184,9 @@ export function StepCard({
           ) : (
             <span
               className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium ${
-                BOOKING_STYLE[step.bookingStatus]
+                step.done
+                  ? 'border-[#E6EAE7] bg-[#F2F4F2] text-[#8A9690]'
+                  : BOOKING_STYLE[step.bookingStatus]
               }`}
             >
               {getBookingLabel(step.bookingStatus, lang)}
@@ -172,7 +194,13 @@ export function StepCard({
           )}
 
           {step.isTowerHamletsBenefit && (
-            <span className="rounded-full bg-[#F8F3E9] px-2 py-0.5 text-[10.5px] font-medium text-[#83662F]">
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium ${
+                step.done
+                  ? 'bg-[#F2F4F2] text-[#8A9690]'
+                  : 'bg-[#F8F3E9] text-[#83662F]'
+              }`}
+            >
               TH £1
             </span>
           )}
@@ -187,9 +215,7 @@ export function StepCard({
             aria-label="Toggle done"
             className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition ${
               step.done
-                ? isMeal
-                  ? 'border-[#8C6226] bg-[#8C6226] text-[#FAF8F4]'
-                  : 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
+                ? 'border-[#748B7F] bg-[#748B7F] text-[#FAF8F4]'
                 : isMeal
                   ? 'border-[#D9C39F] bg-white/80 text-transparent hover:border-[#8C6226]'
                   : isTransport
@@ -202,11 +228,7 @@ export function StepCard({
         ) : step.done ? (
           <span
             aria-label="Done"
-            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
-              isMeal
-                ? 'border-[#8C6226] bg-[#8C6226] text-[#FAF8F4]'
-                : 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
-            }`}
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#748B7F] bg-[#748B7F] text-[#FAF8F4]"
           >
             <Check className="h-3 w-3 stroke-[2]" />
           </span>
@@ -216,12 +238,16 @@ export function StepCard({
       {/* Editorial title */}
       <h3
         className={`font-editorial mt-2 font-medium leading-[1.22] ${
-          isMeal
-            ? 'text-[20px] text-[#4E3514]'
-            : isTransport
-              ? 'text-[20px] text-[#143B2B]'
-              : 'text-[22px] text-[#143B2B]'
-        } ${step.done ? 'line-through decoration-[#B39258]/70' : ''}`}
+          step.done
+            ? isMeal || isTransport
+              ? 'text-[20px] text-[#8A9690]'
+              : 'text-[22px] text-[#8A9690]'
+            : isMeal
+              ? 'text-[20px] text-[#4E3514]'
+              : isTransport
+                ? 'text-[20px] text-[#143B2B]'
+                : 'text-[22px] text-[#143B2B]'
+        }`}
       >
         {step.title}
       </h3>
@@ -230,14 +256,20 @@ export function StepCard({
       <div className="mt-1.5 flex items-center justify-between gap-2">
         <p
           className={`flex min-w-0 items-center gap-1.5 text-[12.5px] font-light ${
-            isMeal
-              ? 'text-[#735A38]'
-              : isTransport
-                ? 'text-[#3D594B]'
-                : 'text-[#5F7067]'
+            step.done
+              ? 'text-[#A3AEA8]'
+              : isMeal
+                ? 'text-[#735A38]'
+                : isTransport
+                  ? 'text-[#3D594B]'
+                  : 'text-[#5F7067]'
           }`}
         >
-          <MapPin className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[#B39258]" />
+          <MapPin
+            className={`h-3.5 w-3.5 shrink-0 stroke-[1.5] ${
+              step.done ? 'text-[#B5BEB9]' : 'text-[#B39258]'
+            }`}
+          />
           <span className="truncate">{step.location}</span>
         </p>
 

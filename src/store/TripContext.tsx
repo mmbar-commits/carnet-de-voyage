@@ -691,14 +691,14 @@ export function TripProvider({ children }: { children: ReactNode }) {
   }, [authRequired, authUser?.id, lang]);
 
   const loadAuthorizedCatalog = useCallback(
-    async (user: AuthUser, opts?: { silent?: boolean }) => {
+    async (user: AuthUser, opts?: { silent?: boolean }): Promise<TripSummary[]> => {
       const reqId = ++catalogReqRef.current;
       if (!opts?.silent) {
         setTripsLoading(true);
       }
       try {
         const res = await fetchMyTripsCatalog(user);
-        if (catalogReqRef.current !== reqId) return;
+        if (catalogReqRef.current !== reqId) return [];
 
         setMembersSqlReady(res.sqlReady);
         setRemoteMyTrips(res.memberships);
@@ -708,8 +708,9 @@ export function TripProvider({ children }: { children: ReactNode }) {
         }
         saveUserTripsIndex(user.id, res.trips);
         setCatalogTrips(res.trips);
+        return res.trips;
       } catch {
-        if (catalogReqRef.current !== reqId) return;
+        if (catalogReqRef.current !== reqId) return [];
         // Offline fallback: only this user's previously cached trips (never London by default)
         const cachedList = loadUserTripsIndex(user.id);
         setCatalogTrips(cachedList);
@@ -718,6 +719,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
             .filter((item): item is TripSummary & { role: MemberRole } => Boolean(item.role))
             .map((item) => ({ familyCode: item.id, role: item.role }))
         );
+        return cachedList;
       } finally {
         if (catalogReqRef.current === reqId) {
           setTripsLoading(false);
@@ -727,10 +729,28 @@ export function TripProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  // Remember the user's last screen (active trip vs Mes voyages hub) across app restarts
+  const lastTripRestoredForUserRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!authRequired || !authUser) return;
+    if (lastTripRestoredForUserRef.current !== authUser.id) return;
+    try {
+      const key = `carnet-last-active-trip-v1:${authUser.id}`;
+      if (activeTripId) {
+        window.localStorage.setItem(key, normalizeFamilyCode(activeTripId));
+      } else {
+        window.localStorage.removeItem(key);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [authRequired, authUser, activeTripId]);
+
   // Fetch authorized trip catalog when user signs in (when authRequired is true)
   useEffect(() => {
     if (!authRequired || authLoading) return;
     if (!authUser) {
+      lastTripRestoredForUserRef.current = null;
       setActiveTripId(null);
       setTripBundle({ code: '', state: createEmptyPlaceholderState() });
       setCatalogTrips([]);
@@ -741,7 +761,8 @@ export function TripProvider({ children }: { children: ReactNode }) {
       setPreviewReadOnly(false);
       return;
     }
-    void loadAuthorizedCatalog(authUser).then(() => {
+    void loadAuthorizedCatalog(authUser).then((loadedTrips) => {
+      let openedFromDeepLink = false;
       try {
         const params = new URLSearchParams(window.location.search);
         const deepTrip = params.get('trip');
@@ -756,6 +777,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
           const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
           window.history.replaceState({}, '', nextUrl);
           if (cleanCode) {
+            openedFromDeepLink = true;
             setActiveTripId(cleanCode);
             const cached = loadUserTripState(authUser.id, cleanCode);
             const targetState = cached ?? createSkeletonTripState(cleanCode);
@@ -784,6 +806,30 @@ export function TripProvider({ children }: { children: ReactNode }) {
       } catch {
         // Ignore URL parsing errors
       }
+
+      if (!openedFromDeepLink) {
+        try {
+          const rawSaved = window.localStorage.getItem(
+            `carnet-last-active-trip-v1:${authUser.id}`
+          );
+          const savedCode = rawSaved ? normalizeFamilyCode(rawSaved) : '';
+          if (savedCode && loadedTrips.some((trip) => trip.id === savedCode)) {
+            setActiveTripId(savedCode);
+            const cached = loadUserTripState(authUser.id, savedCode);
+            const targetState = cached ?? createSkeletonTripState(savedCode);
+            setTripBundle({
+              code: savedCode,
+              state: targetState,
+            });
+            setSelectedDayIdState(
+              getDefaultDayIdForTrip(targetState.days, targetState.meta.timezone)
+            );
+          }
+        } catch {
+          // Ignore storage errors
+        }
+      }
+      lastTripRestoredForUserRef.current = authUser.id;
     });
 
     // Silently keep existing Web Push subscription linked to this signed-in user

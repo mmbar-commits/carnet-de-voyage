@@ -301,7 +301,11 @@ export function PlanningTab() {
                             onClick={() => openDayInDetail(d.id)}
                             className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left transition hover:bg-[#FAF8F4]"
                           >
-                            <span className="w-11 shrink-0 text-[11.5px] font-medium tabular-nums text-[#8F7038]">
+                            <span
+                              className={`w-11 shrink-0 text-[11.5px] font-medium tabular-nums ${
+                                step.done ? 'text-[#A8B1AC]' : 'text-[#8F7038]'
+                              }`}
+                            >
                               {step.timeStart}
                             </span>
 
@@ -309,27 +313,27 @@ export function PlanningTab() {
                               {isMeal ? (
                                 <UtensilsCrossed
                                   className={`h-3.5 w-3.5 stroke-[1.6] text-[#B39258] ${
-                                    step.done ? 'opacity-65' : ''
+                                    step.done ? 'opacity-50' : ''
                                   }`}
                                 />
                               ) : isTransport ? (
                                 <TransportModeIcon
                                   mode={transportMode}
                                   className={`h-3.5 w-3.5 stroke-[1.6] text-[#3D594B] ${
-                                    step.done ? 'opacity-65' : ''
+                                    step.done ? 'opacity-50' : ''
                                   }`}
                                 />
                               ) : (
                                 <span
                                   className={`h-1.5 w-1.5 rounded-full bg-[#143B2B]/60 ${
-                                    step.done ? 'opacity-65' : ''
+                                    step.done ? 'opacity-50' : ''
                                   }`}
                                 />
                               )}
                               {step.done && (
                                 <span
                                   aria-label={lang === 'fr' ? 'Terminé' : 'Done'}
-                                  className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center rounded-full bg-[#143B2B] text-[#FAF8F4] ring-[1.5px] ring-white"
+                                  className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center rounded-full bg-[#6E8579] text-[#FAF8F4] ring-[1.5px] ring-white"
                                 >
                                   <Check className="h-2 w-2 stroke-[2.8]" />
                                 </span>
@@ -338,8 +342,8 @@ export function PlanningTab() {
 
                             <div className="min-w-0 flex-1">
                               <p
-                                className={`truncate text-[13px] font-normal leading-snug text-[#143B2B] ${
-                                  step.done ? 'line-through opacity-55' : ''
+                                className={`truncate text-[13px] font-normal leading-snug ${
+                                  step.done ? 'text-[#8A9690]' : 'text-[#143B2B]'
                                 }`}
                               >
                                 {step.title}
@@ -347,7 +351,11 @@ export function PlanningTab() {
                               {step.location &&
                                 step.location.toLowerCase() !==
                                   state.meta.destination.toLowerCase() && (
-                                  <p className="truncate text-[11px] font-light text-[#5F7067]">
+                                  <p
+                                    className={`truncate text-[11px] font-light ${
+                                      step.done ? 'text-[#A3AEA8]' : 'text-[#5F7067]'
+                                    }`}
+                                  >
                                     {step.location}
                                   </p>
                                 )}
@@ -355,17 +363,33 @@ export function PlanningTab() {
 
                             <div className="flex shrink-0 items-center gap-1.5">
                               {step.bookingStatus === 'a_reserver' && (
-                                <span className="rounded-full bg-[#F8F3E9] px-2 py-0.5 text-[10px] font-normal text-[#83662F]">
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-normal ${
+                                    step.done
+                                      ? 'bg-[#F2F4F2] text-[#8A9690]'
+                                      : 'bg-[#F8F3E9] text-[#83662F]'
+                                  }`}
+                                >
                                   {getBookingLabel('a_reserver', lang)}
                                 </span>
                               )}
                               {step.bookingStatus === 'reserve' && (
-                                <span className="rounded-full bg-[#EEF5F1] px-2 py-0.5 text-[10px] font-normal text-[#143B2B]">
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-normal ${
+                                    step.done
+                                      ? 'bg-[#F2F4F2] text-[#8A9690]'
+                                      : 'bg-[#EEF5F1] text-[#143B2B]'
+                                  }`}
+                                >
                                   {getBookingLabel('reserve', lang)}
                                 </span>
                               )}
                               {typeof step.costGbp === 'number' && step.costGbp > 0 && (
-                                <span className="text-[11px] font-normal tabular-nums text-[#5F7067]">
+                                <span
+                                  className={`text-[11px] font-normal tabular-nums ${
+                                    step.done ? 'text-[#A3AEA8]' : 'text-[#5F7067]'
+                                  }`}
+                                >
                                   {formatCurrencyAmount(
                                     step.costGbp,
                                     state.currencies.tripCurrency,

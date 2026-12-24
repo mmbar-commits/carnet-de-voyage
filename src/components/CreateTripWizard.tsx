@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -168,6 +168,43 @@ export function CreateTripWizard({
   const [submitting, setSubmitting] = useState(false);
   const [submitStatus, setSubmitStatus] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const [viewportBox, setViewportBox] = useState<{
+    height: number;
+    offsetTop: number;
+  } | null>(null);
+
+  // Lock background scroll and pin wizard height to visualViewport so mobile keyboard never jumps the modal
+  useEffect(() => {
+    if (!open || typeof window === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const vv = window.visualViewport;
+    const syncViewport = () => {
+      if (vv) {
+        setViewportBox({
+          height: Math.round(vv.height),
+          offsetTop: Math.round(vv.offsetTop),
+        });
+      } else {
+        setViewportBox({
+          height: window.innerHeight,
+          offsetTop: 0,
+        });
+      }
+    };
+    syncViewport();
+    vv?.addEventListener('resize', syncViewport);
+    vv?.addEventListener('scroll', syncViewport);
+    window.addEventListener('resize', syncViewport);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      vv?.removeEventListener('resize', syncViewport);
+      vv?.removeEventListener('scroll', syncViewport);
+      window.removeEventListener('resize', syncViewport);
+    };
+  }, [open]);
 
   // Reset wizard when reopened
   useEffect(() => {
@@ -178,6 +215,13 @@ export function CreateTripWizard({
     setSubmitStatus('');
     setWeatherDays([]);
   }, [open]);
+
+  // Scroll step body to top when moving between steps
+  useEffect(() => {
+    if (bodyRef.current) {
+      bodyRef.current.scrollTop = 0;
+    }
+  }, [step]);
 
   // Auto-update prefillGroceries default when accommodation is apartment
   useEffect(() => {
@@ -354,8 +398,18 @@ export function CreateTripWizard({
     setNewTravelerAge('');
   };
 
+  const blurActiveInput = () => {
+    if (
+      typeof document !== 'undefined' &&
+      document.activeElement instanceof HTMLElement
+    ) {
+      document.activeElement.blur();
+    }
+  };
+
   const handleNext = async () => {
     setErrorMsg(null);
+    blurActiveInput();
     if (step === 1) {
       const cleanDest = destination.trim();
       if (!cleanDest) {
@@ -385,6 +439,7 @@ export function CreateTripWizard({
 
   const handleBack = () => {
     setErrorMsg(null);
+    blurActiveInput();
     setStep((s) => Math.max(1, s - 1));
   };
 
@@ -745,9 +800,17 @@ export function CreateTripWizard({
       role="dialog"
       aria-modal="true"
       aria-label={isFr ? 'Créer un voyage' : 'Create a trip'}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#143B2B]/40 backdrop-blur-[2px] sm:items-center sm:p-4"
+      style={
+        viewportBox
+          ? {
+              top: `${viewportBox.offsetTop}px`,
+              height: `${viewportBox.height}px`,
+            }
+          : undefined
+      }
+      className="fixed inset-x-0 top-0 z-50 flex h-[100dvh] items-stretch justify-center overflow-hidden bg-[#143B2B]/40 backdrop-blur-[2px] sm:items-center sm:p-4"
     >
-      <div className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-[#ECE7DE] bg-[#FAF8F4] shadow-2xl sm:rounded-3xl">
+      <div className="flex h-full w-full flex-col overflow-hidden bg-[#FAF8F4] shadow-2xl sm:h-auto sm:max-h-[88vh] sm:max-w-lg sm:rounded-3xl sm:border sm:border-[#ECE7DE]">
         {/* Header + progress bar */}
         <div className="shrink-0 border-b border-[#ECE7DE] bg-white px-5 pb-3.5 pt-4">
           <div className="flex items-center justify-between gap-2">
@@ -773,7 +836,10 @@ export function CreateTripWizard({
         </div>
 
         {/* Scrollable body */}
-        <div className="flex-1 overflow-y-auto px-5 py-5">
+        <div
+          ref={bodyRef}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5"
+        >
           {submitting ? (
             <div className="flex flex-col items-center justify-center py-12 text-center">
               <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#143B2B] text-[#FAF8F4]">
@@ -816,7 +882,6 @@ export function CreateTripWizard({
                     <input
                       id="wizard-dest-input"
                       type="text"
-                      autoFocus
                       value={destination}
                       onChange={(e) => {
                         setDestination(e.target.value);

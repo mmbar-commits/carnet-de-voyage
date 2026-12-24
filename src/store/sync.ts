@@ -1306,6 +1306,7 @@ export interface TripSetupAiRequest {
   transportMode?: string;
   accommodationType?: string;
   interests?: string[];
+  tripBalance?: Record<string, number>;
   pace?: 'relaxed' | 'balanced' | 'packed';
   dietary?: string[];
   specialNeeds?: string[];

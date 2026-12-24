@@ -24,6 +24,7 @@ interface TripSetupRequest {
   transportMode?: string;
   accommodationType?: string;
   interests?: string[];
+  tripBalance?: Record<string, number>;
   pace?: 'relaxed' | 'balanced' | 'packed';
   dietary?: string[];
   specialNeeds?: string[];
@@ -160,6 +161,14 @@ RULES:
 - All "costGbp" estimates must be in the trip currency (${body.tripCurrency}).
 - Return strict JSON only, no markdown.`;
 
+  const balanceEntries = Object.entries(body.tripBalance ?? {})
+    .filter(([, pct]) => typeof pct === 'number' && Number.isFinite(pct))
+    .sort((a, b) => b[1] - a[1]);
+  const balanceDesc =
+    balanceEntries.length > 0
+      ? balanceEntries.map(([k, pct]) => `${k}: ${pct}%`).join(', ')
+      : '';
+
   const userPrompt = `TRIP PROFILE:
 - Destination: ${body.destination}${body.neighborhood ? ` (Neighborhood: ${body.neighborhood})` : ''}
 - Dates: ${body.startDate} to ${body.endDate} (${dayIds.length} days: ${dayIds.join(', ')})
@@ -168,6 +177,7 @@ RULES:
 - Main transport: ${body.transportMode || 'unspecified'}
 - Accommodation: ${body.accommodationType || 'unspecified'}
 - Interests: ${(body.interests ?? []).join(', ') || 'general sightseeing & food'}
+- Trip balance (strictly respect these proportions across the itinerary; avoid items at 0%): ${balanceDesc || 'balanced'}
 - Pace: ${body.pace || 'balanced'}
 - Dietary preferences: ${(body.dietary ?? []).join(', ') || 'none'}
 - Special needs: ${(body.specialNeeds ?? []).join(', ') || 'none'}

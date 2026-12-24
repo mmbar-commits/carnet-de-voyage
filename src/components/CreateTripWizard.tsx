@@ -131,11 +131,16 @@ export function CreateTripWizard({
     useState<AccommodationChoice>('appartement');
   const [logisticsNote, setLogisticsNote] = useState('');
 
-  // Step 5: Style & Pace
-  const [interests, setInterests] = useState<string[]>([
-    'Culture & Musées',
-    'Gastronomie & Cafés',
-  ]);
+  // Step 5: Trip Balance & Pace
+  const [balanceWeights, setBalanceWeights] = useState<Record<string, number>>({
+    culture: 3,
+    gastronomie: 3,
+    balade: 3,
+    aventure: 2,
+    shopping: 2,
+    fete: 0,
+    detente: 2,
+  });
   const [pace, setPace] = useState<PaceChoice>('balanced');
 
   // Step 6: Dietary & Constraints
@@ -446,6 +451,29 @@ export function CreateTripWizard({
             : 'AI is preparing your tailored suggestions…'
         );
 
+        const balanceCriteriaDefs = [
+          { key: 'culture', fr: 'Culture & Musées', en: 'Culture & Museums' },
+          { key: 'gastronomie', fr: 'Gastronomie & Cafés', en: 'Food & Cafés' },
+          { key: 'balade', fr: 'Balades & Quartiers', en: 'Walks & Neighborhoods' },
+          { key: 'aventure', fr: 'Aventure & Nature', en: 'Adventure & Nature' },
+          { key: 'shopping', fr: 'Shopping', en: 'Shopping' },
+          { key: 'fete', fr: 'Fête & Vie nocturne', en: 'Nightlife & Party' },
+          { key: 'detente', fr: 'Détente & Famille', en: 'Relax & Family' },
+        ];
+        const totalWeight = balanceCriteriaDefs.reduce(
+          (sum, c) => sum + (balanceWeights[c.key] ?? 0),
+          0
+        );
+        const tripBalance: Record<string, number> = {};
+        const derivedInterests: string[] = [];
+        for (const c of balanceCriteriaDefs) {
+          const w = balanceWeights[c.key] ?? 0;
+          const pct = totalWeight > 0 ? Math.round((w / totalWeight) * 100) : 0;
+          const label = isFr ? c.fr : c.en;
+          tripBalance[label] = pct;
+          if (w > 0) derivedInterests.push(label);
+        }
+
         const aiRes = await generateTripSetupRemote({
           language: lang,
           destination: finalDest,
@@ -458,7 +486,8 @@ export function CreateTripWizard({
           travelers: cleanTravelers,
           transportMode: transportChoice,
           accommodationType: accommodationChoice,
-          interests,
+          interests: derivedInterests,
+          tripBalance,
           pace,
           dietary,
           specialNeeds,
@@ -661,25 +690,47 @@ export function CreateTripWizard({
   const progressPct = Math.round((step / TOTAL_STEPS) * 100);
   const canSkipCurrent = step === 4 || step === 5 || step === 6 || step === 7;
 
-  const interestOptions = isFr
-    ? [
-        'Culture & Musées',
-        'Gastronomie & Cafés',
-        'Nature & Parcs',
-        'Activités enfants',
-        'Shopping',
-        'Détente / Plage',
-        'Quartiers & Balades',
-      ]
-    : [
-        'Culture & Museums',
-        'Food & Cafés',
-        'Nature & Parks',
-        'Kids activities',
-        'Shopping',
-        'Relax / Beach',
-        'Neighborhoods & Walks',
-      ];
+  const balanceCriteria = [
+    { key: 'culture', label: isFr ? 'Culture' : 'Culture', color: '#143B2B' },
+    { key: 'gastronomie', label: isFr ? 'Gastronomie' : 'Food & Dining', color: '#B39258' },
+    { key: 'balade', label: isFr ? 'Balade' : 'Walks', color: '#4E7D63' },
+    { key: 'aventure', label: isFr ? 'Aventure' : 'Adventure', color: '#2F5D50' },
+    { key: 'shopping', label: 'Shopping', color: '#8F6A4A' },
+    { key: 'fete', label: isFr ? 'Fête' : 'Nightlife', color: '#7C2D36' },
+    { key: 'detente', label: isFr ? 'Détente & Famille' : 'Relax & Family', color: '#7A8E84' },
+  ] as const;
+
+  const balancePresets: Array<{
+    id: string;
+    label: string;
+    weights: Record<string, number>;
+  }> = [
+    {
+      id: 'balanced',
+      label: isFr ? 'Équilibré' : 'Balanced',
+      weights: { culture: 3, gastronomie: 3, balade: 3, aventure: 2, shopping: 2, fete: 0, detente: 2 },
+    },
+    {
+      id: 'culture_food',
+      label: isFr ? 'Culture & Gastro' : 'Culture & Food',
+      weights: { culture: 5, gastronomie: 4, balade: 3, aventure: 0, shopping: 1, fete: 0, detente: 1 },
+    },
+    {
+      id: 'adventure',
+      label: isFr ? 'Aventure & Balade' : 'Adventure & Walks',
+      weights: { culture: 1, gastronomie: 2, balade: 4, aventure: 5, shopping: 0, fete: 1, detente: 2 },
+    },
+    {
+      id: 'city_fun',
+      label: isFr ? 'Shopping & Fête' : 'Shopping & Fun',
+      weights: { culture: 1, gastronomie: 3, balade: 2, aventure: 0, shopping: 5, fete: 4, detente: 1 },
+    },
+  ];
+
+  const totalBalanceWeight = balanceCriteria.reduce(
+    (sum, c) => sum + (balanceWeights[c.key] ?? 0),
+    0
+  );
 
   const dietaryOptions = isFr
     ? ['Halal', 'Végétarien', 'Sans gluten', 'Adapté enfants', 'Cuisine locale']
@@ -1146,41 +1197,103 @@ export function CreateTripWizard({
                 </div>
               )}
 
-              {/* STEP 5: INTERESTS & PACE */}
+              {/* STEP 5: TRIP BALANCE & PACE */}
               {step === 5 && (
                 <div className="space-y-4">
                   <div className="flex items-center gap-2 text-[#B39258]">
                     <Compass className="h-4 w-4 stroke-[1.6]" />
                     <span className="text-[11px] font-medium uppercase tracking-wider">
-                      {isFr ? 'Votre style' : 'Your style'}
+                      {isFr ? 'Votre équilibre' : 'Your balance'}
                     </span>
                   </div>
                   <h2 className="font-editorial text-[26px] font-normal leading-tight text-[#143B2B]">
-                    {isFr ? 'Envies & rythme' : 'Interests & pace'}
+                    {isFr ? 'Équilibre du voyage & rythme' : 'Trip balance & pace'}
                   </h2>
 
-                  <div>
-                    <p className="mb-2 text-[11px] font-medium uppercase tracking-wider text-[#5F7067]">
-                      {isFr ? 'Centres d’intérêt' : 'Interests'}
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {interestOptions.map((opt) => {
-                        const active = interests.includes(opt);
+                  <div className="space-y-3">
+                    {/* Quick balance presets */}
+                    <div className="flex flex-wrap gap-1.5">
+                      {balancePresets.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => setBalanceWeights({ ...preset.weights })}
+                          className="rounded-full border border-[#ECE7DE] bg-white px-2.5 py-1 text-[11px] font-normal text-[#5F7067] transition hover:border-[#B39258] hover:text-[#143B2B]"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Visual stacked balance bar */}
+                    <div className="flex h-2 w-full overflow-hidden rounded-full bg-[#ECE7DE]">
+                      {totalBalanceWeight > 0 &&
+                        balanceCriteria.map((c) => {
+                          const w = balanceWeights[c.key] ?? 0;
+                          if (w <= 0) return null;
+                          const pct = (w / totalBalanceWeight) * 100;
+                          return (
+                            <div
+                              key={c.key}
+                              title={`${c.label}: ${Math.round(pct)} %`}
+                              className="h-full transition-all duration-200"
+                              style={{
+                                width: `${pct}%`,
+                                backgroundColor: c.color,
+                              }}
+                            />
+                          );
+                        })}
+                    </div>
+
+                    {/* Sliders per criterion */}
+                    <div className="space-y-2.5 rounded-2xl border border-[#ECE7DE] bg-white px-3.5 py-3">
+                      {balanceCriteria.map((c) => {
+                        const val = balanceWeights[c.key] ?? 0;
+                        const pct =
+                          totalBalanceWeight > 0
+                            ? Math.round((val / totalBalanceWeight) * 100)
+                            : 0;
                         return (
-                          <button
-                            key={opt}
-                            type="button"
-                            onClick={() =>
-                              toggleChip(interests, setInterests, opt)
-                            }
-                            className={`rounded-full border px-3 py-1.5 text-[12px] transition ${
-                              active
-                                ? 'border-[#143B2B] bg-[#143B2B] font-medium text-[#FAF8F4]'
-                                : 'border-[#ECE7DE] bg-white text-[#5F7067]'
-                            }`}
-                          >
-                            {opt}
-                          </button>
+                          <div key={c.key} className="space-y-1">
+                            <div className="flex items-center justify-between text-[12px]">
+                              <span className="flex items-center gap-2 font-normal text-[#143B2B]">
+                                <span
+                                  className="h-2 w-2 rounded-full"
+                                  style={{
+                                    backgroundColor: val > 0 ? c.color : '#D8D2C6',
+                                  }}
+                                />
+                                <span className={val === 0 ? 'text-[#8A9690]' : ''}>
+                                  {c.label}
+                                </span>
+                              </span>
+                              <span
+                                className={`tabular-nums text-[11.5px] ${
+                                  val > 0
+                                    ? 'font-medium text-[#143B2B]'
+                                    : 'font-light text-[#9CA6A0]'
+                                }`}
+                              >
+                                {pct} %
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={5}
+                              step={1}
+                              value={val}
+                              aria-label={c.label}
+                              onChange={(e) =>
+                                setBalanceWeights((prev) => ({
+                                  ...prev,
+                                  [c.key]: Number(e.target.value),
+                                }))
+                              }
+                              className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-[#ECE7DE] accent-[#143B2B]"
+                            />
+                          </div>
                         );
                       })}
                     </div>

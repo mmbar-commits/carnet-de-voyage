@@ -944,17 +944,47 @@ export interface TestPushResult {
   reason?: string;
   error?: string;
   errors?: string[];
+  targetEmail?: string;
+}
+
+export interface RegisteredPushUser {
+  email: string;
+  name?: string;
+  deviceCount: number;
+}
+
+export async function listRegisteredPushUsersRemote(): Promise<
+  RegisteredPushUser[]
+> {
+  const client = await getSupabaseClient();
+  if (!client) return [];
+  try {
+    const { data, error } = await client.functions.invoke('notify-invite', {
+      body: { event: 'list_push_users' },
+    });
+    if (error || !data || !Array.isArray((data as { users?: unknown }).users)) {
+      return [];
+    }
+    return (data as { users: RegisteredPushUser[] }).users;
+  } catch {
+    return [];
+  }
 }
 
 export async function sendTestPushNotificationRemote(
-  language: 'fr' | 'en'
+  language: 'fr' | 'en',
+  targetEmail?: string
 ): Promise<TestPushResult> {
   const client = await getSupabaseClient();
   if (!client) {
     return { sent: 0, total: 0, error: 'Supabase non configuré' };
   }
   const { data, error } = await client.functions.invoke('notify-invite', {
-    body: { event: 'test_push', language },
+    body: {
+      event: 'test_push',
+      language,
+      targetEmail: targetEmail?.trim().toLowerCase() || undefined,
+    },
   });
   if (error) {
     return { sent: 0, total: 0, error: error.message || 'Erreur Edge Function' };
@@ -968,6 +998,7 @@ export async function sendTestPushNotificationRemote(
     reason: parsed.reason,
     error: parsed.error,
     errors: parsed.errors,
+    targetEmail: parsed.targetEmail,
   };
 }
 

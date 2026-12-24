@@ -55,8 +55,10 @@ import {
 import {
   deletePushSubscriptionRemote,
   isSupabaseConfigured,
+  listRegisteredPushUsersRemote,
   savePushSubscriptionRemote,
   sendTestPushNotificationRemote,
+  type RegisteredPushUser,
 } from '../store/sync';
 
 const DEVELOPER_EMAILS: string[] = String(
@@ -237,6 +239,11 @@ export function InfosTab() {
     ok: boolean;
     message: string;
   } | null>(null);
+  const [registeredPushUsers, setRegisteredPushUsers] = useState<
+    RegisteredPushUser[]
+  >([]);
+  const [loadingPushUsers, setLoadingPushUsers] = useState(false);
+  const [pushTestTargetEmail, setPushTestTargetEmail] = useState<string>('');
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [devicePlatform] = useState<DevicePlatform>(() => detectDevicePlatform());
@@ -307,26 +314,54 @@ export function InfosTab() {
     }
   };
 
+  useEffect(() => {
+    if (!isDeveloperAccount || !openSections.notifications || !supabaseReady || !authUser) {
+      return;
+    }
+    let active = true;
+    setLoadingPushUsers(true);
+    void listRegisteredPushUsersRemote()
+      .then((users) => {
+        if (!active) return;
+        setRegisteredPushUsers(users);
+      })
+      .finally(() => {
+        if (active) setLoadingPushUsers(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isDeveloperAccount, openSections.notifications, supabaseReady, authUser]);
+
   const handleTestPush = async () => {
     if (pushTestBusy || !authUser) return;
     setPushTestBusy(true);
     setPushTestStatus(null);
+    const selfEmail = authUser.email?.trim().toLowerCase() ?? '';
+    const chosenTarget = pushTestTargetEmail.trim().toLowerCase();
+    const isSelfTarget = !chosenTarget || chosenTarget === selfEmail;
     try {
-      const localSub = await getExistingPushSubscription();
-      if (!localSub) {
-        setPushTestStatus({
-          ok: false,
-          message:
-            lang === 'fr'
-              ? 'Aucun abonnement Web Push actif sur cet appareil. Désactivez puis réactivez les notifications.'
-              : 'No active Web Push subscription on this device. Toggle notifications off and back on.',
-        });
-        return;
+      if (isSelfTarget) {
+        const localSub = await getExistingPushSubscription();
+        if (!localSub) {
+          setPushTestStatus({
+            ok: false,
+            message:
+              lang === 'fr'
+                ? 'Aucun abonnement Web Push actif sur cet appareil. Désactivez puis réactivez les notifications.'
+                : 'No active Web Push subscription on this device. Toggle notifications off and back on.',
+          });
+          return;
+        }
+        if (supabaseReady) {
+          await savePushSubscriptionRemote(authUser, localSub);
+        }
       }
-      if (supabaseReady) {
-        await savePushSubscriptionRemote(authUser, localSub);
-      }
-      const res = await sendTestPushNotificationRemote(lang);
+      const res = await sendTestPushNotificationRemote(
+        lang,
+        isSelfTarget ? undefined : chosenTarget
+      );
+      const targetLabel = res.targetEmail || chosenTarget || selfEmail;
       if (res.error) {
         setPushTestStatus({ ok: false, message: `Erreur : ${res.error}` });
       } else if (res.skipped) {
@@ -336,20 +371,24 @@ export function InfosTab() {
           ok: true,
           message:
             lang === 'fr'
-              ? `✓ Notification test envoyée (${res.sent}/${res.total} appareil${res.total > 1 ? 's' : ''}). Si elle n’apparaît pas, vérifiez le mode Ne pas déranger et les permissions Android.`
-              : `✓ Test notification sent (${res.sent}/${res.total} device${res.total > 1 ? 's' : ''}). If not shown, check Do Not Disturb and OS permissions.`,
+              ? `✓ Notification test envoyée à ${targetLabel} (${res.sent}/${res.total} appareil${res.total > 1 ? 's' : ''}).`
+              : `✓ Test notification sent to ${targetLabel} (${res.sent}/${res.total} device${res.total > 1 ? 's' : ''}).`,
         });
       } else {
         const detail =
           res.errors && res.errors.length > 0
             ? res.errors.join(' · ')
-            : res.reason || 'aucun appareil joint';
+            : res.reason === 'no_subscriptions'
+              ? lang === 'fr'
+                ? 'aucun appareil abonné aux notifications pour ce compte'
+                : 'no subscribed device for this account'
+              : res.reason || 'aucun appareil joint';
         setPushTestStatus({
           ok: false,
           message:
             lang === 'fr'
-              ? `Échec d’envoi (0/${res.total}) : ${detail}`
-              : `Send failed (0/${res.total}): ${detail}`,
+              ? `Échec d’envoi à ${targetLabel} (0/${res.total}) : ${detail}`
+              : `Send failed to ${targetLabel} (0/${res.total}): ${detail}`,
         });
       }
     } catch (err: unknown) {
@@ -2598,8 +2637,57 @@ export function InfosTab() {
                   </p>
                 )}
 
-                {isDeveloperAccount && pushEnabled && (
+                {isDeveloperAccount && authUser && (
                   <div className="space-y-2 border-t border-[#F2EDE4] pt-2.5">
+                    <div>
+                      <label
+                        htmlFor="infos-test-push-target"
+                        className="mb-1 block text-[10.5px] font-medium uppercase tracking-wider text-[#5F7067]"
+                      >
+                        {lang === 'fr'
+                          ? 'Destinataire du test (dev)'
+                          : 'Test recipient (dev)'}
+                      </label>
+                      <select
+                        id="infos-test-push-target"
+                        value={pushTestTargetEmail}
+                        onChange={(e) => {
+                          setPushTestTargetEmail(e.target.value);
+                          setPushTestStatus(null);
+                        }}
+                        disabled={loadingPushUsers || pushTestBusy}
+                        className="w-full rounded-xl border border-[#ECE7DE] bg-white px-3 py-2 text-[12px] font-normal text-[#143B2B] focus:border-[#143B2B] focus:outline-none disabled:opacity-60"
+                      >
+                        {registeredPushUsers.length === 0 ? (
+                          <option value="">
+                            {loadingPushUsers
+                              ? lang === 'fr'
+                                ? 'Chargement des inscrits…'
+                                : 'Loading users…'
+                              : `${authUser.email} (${lang === 'fr' ? 'moi' : 'me'})`}
+                          </option>
+                        ) : (
+                          registeredPushUsers.map((u) => {
+                            const isMe =
+                              u.email === authUser.email?.trim().toLowerCase();
+                            const deviceText =
+                              lang === 'fr'
+                                ? `${u.deviceCount} appareil${u.deviceCount > 1 ? 's' : ''}`
+                                : `${u.deviceCount} device${u.deviceCount > 1 ? 's' : ''}`;
+                            const displayName = u.name
+                              ? `${u.name} · ${u.email}`
+                              : u.email;
+                            return (
+                              <option key={u.email} value={isMe ? '' : u.email}>
+                                {isMe
+                                  ? `${lang === 'fr' ? 'Moi' : 'Me'} (${u.email}) — ${deviceText}`
+                                  : `${displayName} — ${deviceText}`}
+                              </option>
+                            );
+                          })
+                        )}
+                      </select>
+                    </div>
                     <button
                       type="button"
                       id="infos-test-push-btn"
@@ -2614,8 +2702,8 @@ export function InfosTab() {
                             ? 'Envoi du test…'
                             : 'Sending test…'
                           : lang === 'fr'
-                            ? 'Tester les notifications (dev)'
-                            : 'Test notifications (dev)'}
+                            ? 'Envoyer une notification test (dev)'
+                            : 'Send test notification (dev)'}
                       </span>
                     </button>
                     {pushTestStatus && (

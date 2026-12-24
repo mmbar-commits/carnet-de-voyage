@@ -13,9 +13,17 @@ const CORS_HEADERS: Record<string, string> = {
 };
 
 interface NotifyBody {
-  event?: 'invite' | 'step_added' | 'flight_saved' | 'trip_updated' | 'test_push';
+  event?:
+    | 'invite'
+    | 'step_added'
+    | 'flight_saved'
+    | 'trip_updated'
+    | 'test_push'
+    | 'list_push_users';
   familyCode?: string;
   tripTitle?: string;
+  // For "test_push" (developer only)
+  targetEmail?: string;
   // For "invite"
   invitedEmail?: string;
   role?: 'admin' | 'editor' | 'viewer';
@@ -217,15 +225,96 @@ Deno.serve(async (req: Request) => {
     body.event === 'step_added' ||
     body.event === 'flight_saved' ||
     body.event === 'trip_updated' ||
-    body.event === 'test_push'
+    body.event === 'test_push' ||
+    body.event === 'list_push_users'
       ? body.event
       : 'invite';
   const familyCode = (body.familyCode ?? '').trim().toUpperCase();
   const tripTitle = (body.tripTitle ?? '').trim() || familyCode;
   const lang = body.language === 'en' ? 'en' : 'fr';
 
-  if (eventType !== 'test_push' && !familyCode) {
+  if (
+    eventType !== 'test_push' &&
+    eventType !== 'list_push_users' &&
+    !familyCode
+  ) {
     return jsonResponse({ error: 'familyCode is required' }, 400);
+  }
+
+  const adminClient = createClient(supabaseUrl, serviceRoleKey);
+  const callerId = userData.user.id;
+  const callerEmail = (userData.user.email || '').trim().toLowerCase();
+  const actorName = formatActorName(userData.user);
+  const developerEmails = (
+    Deno.env.get('DEVELOPER_EMAIL') ?? 'mehdibarouti@gmail.com'
+  )
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  const isDeveloperCaller = Boolean(
+    callerEmail && developerEmails.includes(callerEmail)
+  );
+
+  // -------------------------------------------------------------------------
+  // Case 0a: List registered users & push device counts (developer only)
+  // -------------------------------------------------------------------------
+  if (eventType === 'list_push_users') {
+    if (!isDeveloperCaller) {
+      return jsonResponse({ error: 'Forbidden' }, 403);
+    }
+
+    const userMap = new Map<
+      string,
+      { email: string; name?: string; deviceCount: number }
+    >();
+
+    // 1. Auth users (all registered accounts)
+    const { data: authList } = await adminClient.auth.admin.listUsers({
+      perPage: 200,
+    });
+    for (const u of authList?.users ?? []) {
+      const email = (u.email || '').trim().toLowerCase();
+      if (!email) continue;
+      const meta = (u.user_metadata ?? {}) as Record<string, unknown>;
+      const rawName =
+        (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
+        (typeof meta.name === 'string' && meta.name.trim()) ||
+        (typeof meta.display_name === 'string' && meta.display_name.trim()) ||
+        undefined;
+      userMap.set(email, { email, name: rawName, deviceCount: 0 });
+    }
+
+    // 2. Trip members (in case someone was invited before signing up)
+    const { data: memberRows } = await adminClient
+      .from('trip_members')
+      .select('email');
+    for (const row of (memberRows ?? []) as Array<{ email?: string | null }>) {
+      const email = (row.email || '').trim().toLowerCase();
+      if (email && !userMap.has(email)) {
+        userMap.set(email, { email, deviceCount: 0 });
+      }
+    }
+
+    // 3. Push subscriptions count per email
+    const { data: subRows } = await adminClient
+      .from('push_subscriptions')
+      .select('email');
+    for (const row of (subRows ?? []) as Array<{ email?: string | null }>) {
+      const email = (row.email || '').trim().toLowerCase();
+      if (!email) continue;
+      const existing = userMap.get(email) ?? { email, deviceCount: 0 };
+      existing.deviceCount += 1;
+      userMap.set(email, existing);
+    }
+
+    const users = Array.from(userMap.values()).sort((a, b) => {
+      if (a.email === callerEmail) return -1;
+      if (b.email === callerEmail) return 1;
+      if (b.deviceCount !== a.deviceCount) return b.deviceCount - a.deviceCount;
+      return a.email.localeCompare(b.email);
+    });
+
+    return jsonResponse({ users }, 200);
   }
 
   const vapidPublic = (Deno.env.get('VAPID_PUBLIC_KEY') ?? '').trim();
@@ -240,34 +329,48 @@ Deno.serve(async (req: Request) => {
 
   webpush.setVapidDetails(vapidSubject, vapidPublic, vapidPrivate);
 
-  const adminClient = createClient(supabaseUrl, serviceRoleKey);
-  const callerId = userData.user.id;
-  const callerEmail = (userData.user.email || '').trim().toLowerCase();
-  const actorName = formatActorName(userData.user);
-
   // -------------------------------------------------------------------------
-  // Case 0: Self-test push (developer diagnostic) -> caller's own devices only
+  // Case 0b: Test push (self, or any registered user for developer account)
   // -------------------------------------------------------------------------
   if (eventType === 'test_push') {
-    const { data: subs, error: subsErr } = await adminClient
-      .from('push_subscriptions')
-      .select('id, endpoint, p256dh, auth')
-      .or(`user_id.eq.${callerId},email.eq.${callerEmail}`);
+    const requestedTarget = (body.targetEmail ?? '').trim().toLowerCase();
+    const isTargetingOther = Boolean(
+      requestedTarget && requestedTarget !== callerEmail
+    );
+    if (isTargetingOther && !isDeveloperCaller) {
+      return jsonResponse({ error: 'Forbidden' }, 403);
+    }
+    const targetEmail = isTargetingOther ? requestedTarget : callerEmail;
+
+    const query = isTargetingOther
+      ? adminClient
+          .from('push_subscriptions')
+          .select('id, endpoint, p256dh, auth')
+          .eq('email', targetEmail)
+      : adminClient
+          .from('push_subscriptions')
+          .select('id, endpoint, p256dh, auth')
+          .or(`user_id.eq.${callerId},email.eq.${callerEmail}`);
+
+    const { data: subs, error: subsErr } = await query;
 
     if (subsErr) {
-      return jsonResponse({ sent: 0, total: 0, error: subsErr.message }, 500);
+      return jsonResponse(
+        { sent: 0, total: 0, error: subsErr.message, targetEmail },
+        500
+      );
     }
 
     const rows = (subs ?? []) as PushSubRow[];
     if (rows.length === 0) {
       return jsonResponse(
-        { sent: 0, total: 0, reason: 'no_subscriptions' },
+        { sent: 0, total: 0, reason: 'no_subscriptions', targetEmail },
         200
       );
     }
 
     const payload = JSON.stringify({
-      title: lang === 'en' ? 'Carnet de Voyage · Test' : 'Carnet de Voyage · Test',
+      title: 'Carnet de Voyage · Test',
       body:
         lang === 'en'
           ? 'Push notifications are working on this device!'
@@ -277,7 +380,7 @@ Deno.serve(async (req: Request) => {
     });
 
     const stats = await dispatchPushBatch(adminClient, rows, payload);
-    return jsonResponse(stats, 200);
+    return jsonResponse({ ...stats, targetEmail }, 200);
   }
 
   // -------------------------------------------------------------------------

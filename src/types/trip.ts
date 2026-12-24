@@ -296,6 +296,20 @@ export interface TripSummary {
   role?: MemberRole;
 }
 
+export type GroceryCategory =
+  | 'petit_dej'
+  | 'repas'
+  | 'gouter'
+  | 'boissons'
+  | 'maison';
+
+export interface GroceryItem {
+  id: string;
+  label: string;
+  category: GroceryCategory;
+  checked: boolean;
+}
+
 export interface TripState {
   version: number;
   updatedAt: string;
@@ -306,6 +320,7 @@ export interface TripState {
   aiJournals?: Record<string, AiJournalEntry>;
   expenses: Expense[];
   checklist: ChecklistItem[];
+  groceries?: GroceryItem[];
   rates: ExchangeRates;
   currencies: TripCurrencies;
   budgetGoalGbp?: number;

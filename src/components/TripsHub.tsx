@@ -8,37 +8,14 @@ import {
   Plus,
   X,
 } from 'lucide-react';
-import { CURRENCY_OPTIONS } from '../data/currencies';
 import {
   DEFAULT_LONDON_META,
   DEFAULT_LONDON_TRIP_ID,
-  DESTINATION_PRESETS,
-  geocodeDestination,
 } from '../data/tripFactory';
 import { UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
-import type { CurrencyCode, MemberRole, TripSummary } from '../types/trip';
-
-const QUICK_CITY_NAMES = [
-  'Rome',
-  'Paris',
-  'Tokyo',
-  'New York',
-  'Marrakech',
-  'Barcelone',
-  'Lisbonne',
-  'Dubaï',
-];
-
-function defaultDates(): { start: string; end: string } {
-  const now = new Date();
-  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 10));
-  const end = new Date(start.getTime() + 4 * 24 * 60 * 60 * 1000);
-  return {
-    start: start.toISOString().slice(0, 10),
-    end: end.toISOString().slice(0, 10),
-  };
-}
+import type { MemberRole, TripSummary } from '../types/trip';
+import { CreateTripWizard } from './CreateTripWizard';
 
 export function TripsHub() {
   const {
@@ -49,32 +26,18 @@ export function TripsHub() {
     hubNotice,
     clearHubNotice,
     openTrip,
-    createNewTrip,
     joinTripByCode,
     signOut,
   } = useTrip();
 
   const t = UI_TEXT[lang];
-  const initialDates = defaultDates();
 
   const [showCreateForm, setShowCreateForm] = useState(false);
-  const [title, setTitle] = useState('');
-  const [destination, setDestination] = useState('');
-  const [startDate, setStartDate] = useState(initialDates.start);
-  const [endDate, setEndDate] = useState(initialDates.end);
-  const [tripCurrency, setTripCurrency] = useState<CurrencyCode>('EUR');
-  const [homeCurrency, setHomeCurrency] = useState<CurrencyCode>('MAD');
-  const [createBusy, setCreateBusy] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
 
   const [showJoinForm, setShowJoinForm] = useState(false);
   const [joinCode, setJoinCode] = useState('');
   const [joinBusy, setJoinBusy] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
-
-  const quickCities = DESTINATION_PRESETS.filter((p) =>
-    QUICK_CITY_NAMES.includes(p.name)
-  );
 
   const getRoleLabel = (role?: MemberRole) => {
     if (!role) return null;
@@ -99,59 +62,6 @@ export function TripsHub() {
             : trip.destination);
 
     return { displayTitle, displaySubtitle };
-  };
-
-  const handlePickPreset = (cityName: string) => {
-    const preset = DESTINATION_PRESETS.find((p) => p.name === cityName);
-    if (!preset) return;
-    setDestination(preset.name);
-    setTripCurrency(preset.defaultCurrency);
-    if (!title.trim()) {
-      setTitle(
-        lang === 'fr'
-          ? `${preset.name} en Famille`
-          : `${preset.name} Family Trip`
-      );
-    }
-  };
-
-  const handleCreateSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    const cleanDest = destination.trim();
-    if (!cleanDest) return;
-
-    setCreateBusy(true);
-    setCreateError(null);
-    try {
-      const geo = await geocodeDestination(cleanDest);
-      const finalTitle =
-        title.trim() ||
-        (lang === 'fr' ? `${cleanDest} en Famille` : `${cleanDest} Family Trip`);
-
-      const res = await createNewTrip({
-        title: finalTitle,
-        destination: geo?.name || cleanDest,
-        startDate,
-        endDate: endDate >= startDate ? endDate : startDate,
-        lat: geo?.lat ?? 48.8566,
-        lng: geo?.lng ?? 2.3522,
-        timezone: geo?.timezone ?? 'UTC',
-        tripCurrency,
-        homeCurrency,
-        people: ['Famille'],
-      });
-
-      if (!res.ok) {
-        setCreateError(res.error || 'Error');
-        return;
-      }
-
-      setTitle('');
-      setDestination('');
-      setShowCreateForm(false);
-    } finally {
-      setCreateBusy(false);
-    }
   };
 
   const handleJoinSubmit = async (e: FormEvent) => {
@@ -355,214 +265,23 @@ export function TripsHub() {
           )}
         </section>
 
-        {/* + Nouveau voyage inline form */}
+        {/* + Nouveau voyage quiz wizard */}
         <section className="mt-5">
           <button
             type="button"
             id="hub-new-trip-toggle-btn"
-            onClick={() => {
-              setShowCreateForm((v) => !v);
-              setCreateError(null);
-            }}
-            aria-expanded={showCreateForm}
-            className={`flex w-full items-center justify-center gap-2 rounded-2xl border py-3 text-[13px] font-normal transition ${
-              showCreateForm
-                ? 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
-                : 'border-dashed border-[#D8CEBC] bg-white/85 text-[#143B2B] hover:border-[#B39258] hover:bg-white'
-            }`}
+            onClick={() => setShowCreateForm(true)}
+            className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-[#D8CEBC] bg-white/85 py-3 text-[13px] font-normal text-[#143B2B] transition hover:border-[#B39258] hover:bg-white"
           >
-            <Plus
-              className={`h-4 w-4 stroke-[1.6] ${
-                showCreateForm ? 'text-[#D7BD8A]' : 'text-[#B39258]'
-              }`}
-            />
+            <Plus className="h-4 w-4 stroke-[1.6] text-[#B39258]" />
             <span>{t.trips.newTripBtn}</span>
           </button>
 
-          {showCreateForm && (
-            <form
-              id="hub-create-trip-form"
-              onSubmit={(e) => void handleCreateSubmit(e)}
-              className="ivy-card mt-3 space-y-3.5 rounded-2xl p-4 text-[12.5px]"
-            >
-              <div className="flex items-center gap-2">
-                <Compass className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
-                <h3 className="font-editorial text-[21px] font-normal text-[#143B2B]">
-                  {t.trips.newTripTitle}
-                </h3>
-              </div>
-
-              {/* Quick city chips */}
-              <div>
-                <p className="mb-1.5 text-[10.5px] font-normal uppercase tracking-wider text-[#5F7067]">
-                  {t.trips.quickCitiesLabel}
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {quickCities.map((city) => {
-                    const selected =
-                      destination.trim().toLowerCase() ===
-                      city.name.toLowerCase();
-                    return (
-                      <button
-                        key={city.name}
-                        type="button"
-                        onClick={() => handlePickPreset(city.name)}
-                        className={`rounded-full border px-2.5 py-1 text-[11px] transition ${
-                          selected
-                            ? 'border-[#143B2B] bg-[#143B2B] font-medium text-[#FAF8F4]'
-                            : 'border-[#ECE7DE] bg-[#FAF8F4] font-light text-[#143B2B] hover:border-[#B39258]'
-                        }`}
-                      >
-                        {city.name}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="hub-new-trip-title-input"
-                  className="mb-1 block text-[10.5px] font-normal uppercase tracking-wider text-[#5F7067]"
-                >
-                  {t.trips.titleLabel}
-                </label>
-                <input
-                  id="hub-new-trip-title-input"
-                  type="text"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder={t.trips.titlePlaceholder}
-                  className="w-full rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2 text-[13px] font-normal text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="hub-new-trip-destination-input"
-                  className="mb-1 block text-[10.5px] font-normal uppercase tracking-wider text-[#5F7067]"
-                >
-                  {t.trips.destinationLabel}
-                </label>
-                <input
-                  id="hub-new-trip-destination-input"
-                  type="text"
-                  required
-                  value={destination}
-                  onChange={(e) => setDestination(e.target.value)}
-                  placeholder={t.trips.destinationPlaceholder}
-                  className="w-full rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2 text-[13px] font-normal text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label
-                    htmlFor="hub-new-trip-start-input"
-                    className="mb-1 block text-[10.5px] font-normal uppercase tracking-wider text-[#5F7067]"
-                  >
-                    {t.trips.startDateLabel}
-                  </label>
-                  <input
-                    id="hub-new-trip-start-input"
-                    type="date"
-                    required
-                    value={startDate}
-                    onChange={(e) => {
-                      const nextStart = e.target.value;
-                      setStartDate(nextStart);
-                      if (nextStart && endDate && endDate < nextStart) {
-                        setEndDate(nextStart);
-                      }
-                    }}
-                    className="w-full rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-2.5 py-2 text-[12px] font-normal tabular-nums text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="hub-new-trip-end-input"
-                    className="mb-1 block text-[10.5px] font-normal uppercase tracking-wider text-[#5F7067]"
-                  >
-                    {t.trips.endDateLabel}
-                  </label>
-                  <input
-                    id="hub-new-trip-end-input"
-                    type="date"
-                    required
-                    min={startDate}
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
-                    className="w-full rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-2.5 py-2 text-[12px] font-normal tabular-nums text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label
-                    htmlFor="hub-new-trip-currency-select"
-                    className="mb-1 block text-[10.5px] font-normal uppercase tracking-wider text-[#5F7067]"
-                  >
-                    {t.trips.tripCurrencyLabel}
-                  </label>
-                  <select
-                    id="hub-new-trip-currency-select"
-                    value={tripCurrency}
-                    onChange={(e) =>
-                      setTripCurrency(e.target.value as CurrencyCode)
-                    }
-                    className="w-full rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-2.5 py-2 text-[12px] font-normal text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
-                  >
-                    {CURRENCY_OPTIONS.map((opt) => (
-                      <option key={opt.code} value={opt.code}>
-                        {opt.code} ({opt.symbol})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="hub-new-trip-home-currency-select"
-                    className="mb-1 block text-[10.5px] font-normal uppercase tracking-wider text-[#5F7067]"
-                  >
-                    {t.trips.homeCurrencyLabel}
-                  </label>
-                  <select
-                    id="hub-new-trip-home-currency-select"
-                    value={homeCurrency}
-                    onChange={(e) =>
-                      setHomeCurrency(e.target.value as CurrencyCode)
-                    }
-                    className="w-full rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-2.5 py-2 text-[12px] font-normal text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
-                  >
-                    {CURRENCY_OPTIONS.map((opt) => (
-                      <option key={opt.code} value={opt.code}>
-                        {opt.code} ({opt.symbol})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {createError && (
-                <p className="rounded-xl bg-[#FCF5F5] px-3 py-2 text-[11.5px] text-[#7C2D36]">
-                  {createError}
-                </p>
-              )}
-
-              <button
-                id="hub-create-trip-submit-btn"
-                type="submit"
-                disabled={createBusy}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#143B2B] py-2.5 text-[12.5px] font-normal text-[#FAF8F4] transition hover:bg-[#1E543E] disabled:opacity-50"
-              >
-                <span>
-                  {createBusy ? t.trips.creatingBtn : t.trips.createBtn}
-                </span>
-              </button>
-            </form>
-          )}
+          <CreateTripWizard
+            open={showCreateForm}
+            onClose={() => setShowCreateForm(false)}
+            onCreated={() => setShowCreateForm(false)}
+          />
         </section>
 
         {/* Collapsible Rejoindre par code */}

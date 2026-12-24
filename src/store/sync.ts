@@ -1293,4 +1293,86 @@ export async function askTripAssistantRemote(payload: {
   };
 }
 
+export interface TripSetupAiRequest {
+  language: 'fr' | 'en';
+  destination: string;
+  neighborhood?: string;
+  startDate: string;
+  endDate: string;
+  dayIds: string[];
+  arrivalPeriod?: 'morning' | 'afternoon' | 'evening' | '';
+  departurePeriod?: 'morning' | 'afternoon' | 'evening' | '';
+  travelers: Array<{ name: string; age?: number }>;
+  transportMode?: string;
+  accommodationType?: string;
+  interests?: string[];
+  pace?: 'relaxed' | 'balanced' | 'packed';
+  dietary?: string[];
+  specialNeeds?: string[];
+  freeNote?: string;
+  tripCurrency: string;
+  budgetGoal?: number;
+  standing?: 'budget' | 'comfort' | 'luxury';
+  weatherSummary?: string;
+  prefillChecklist: boolean;
+  prefillItinerary: boolean;
+  prefillGroceries: boolean;
+}
+
+export interface TripSetupAiResponse {
+  checklist: Array<{
+    label: string;
+    category: 'papiers' | 'reservations' | 'bagages' | 'enfants';
+  }>;
+  steps: Array<{
+    dayId: string;
+    kind: 'activite' | 'repas' | 'transport';
+    timeStart: string;
+    timeEnd?: string;
+    title: string;
+    location: string;
+    description: string;
+    bookingStatus: 'a_reserver' | 'reserve' | 'sur_place' | 'entree_libre';
+    costGbp?: number;
+    minAge?: number | null;
+  }>;
+  groceries: Array<{
+    label: string;
+    category: 'petit_dej' | 'repas' | 'gouter' | 'boissons' | 'maison';
+  }>;
+  error?: string;
+}
+
+export async function generateTripSetupRemote(
+  payload: TripSetupAiRequest
+): Promise<TripSetupAiResponse> {
+  const client = await getSupabaseClient();
+  if (!client) {
+    return {
+      checklist: [],
+      steps: [],
+      groceries: [],
+      error: 'Supabase non configuré',
+    };
+  }
+  const { data, error } = await client.functions.invoke('ai-trip-setup', {
+    body: payload,
+  });
+  if (error) {
+    return {
+      checklist: [],
+      steps: [],
+      groceries: [],
+      error: error.message || 'Erreur lors de la génération IA',
+    };
+  }
+  const parsed = (data ?? {}) as Partial<TripSetupAiResponse>;
+  return {
+    checklist: Array.isArray(parsed.checklist) ? parsed.checklist : [],
+    steps: Array.isArray(parsed.steps) ? parsed.steps : [],
+    groceries: Array.isArray(parsed.groceries) ? parsed.groceries : [],
+    error: parsed.error,
+  };
+}
+
 

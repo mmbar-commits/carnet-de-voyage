@@ -510,6 +510,31 @@ export function migrateTripState(
     ...(aiJournals ? { aiJournals } : {}),
     expenses,
     checklist: parsed.checklist ?? [],
+    ...(Array.isArray((parsed as Partial<TripState>).groceries)
+      ? {
+          groceries: ((parsed as Partial<TripState>).groceries ?? [])
+            .filter(
+              (item) =>
+                item &&
+                typeof item.id === 'string' &&
+                typeof item.label === 'string' &&
+                item.label.trim().length > 0
+            )
+            .map((item) => ({
+              id: item.id,
+              label: item.label.trim(),
+              category:
+                item.category === 'petit_dej' ||
+                item.category === 'repas' ||
+                item.category === 'gouter' ||
+                item.category === 'boissons' ||
+                item.category === 'maison'
+                  ? item.category
+                  : ('repas' as const),
+              checked: Boolean(item.checked),
+            })),
+        }
+      : {}),
     people,
     ...(externalPeople.length > 0 ? { externalPeople } : { externalPeople: undefined }),
     ...(Object.keys(travelerAges).length > 0 ? { travelerAges } : { travelerAges: undefined }),

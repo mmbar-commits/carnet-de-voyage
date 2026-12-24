@@ -34,6 +34,7 @@ import type {
   ExchangeRates,
   Expense,
   ExpenseCategory,
+  GroceryCategory,
   Language,
   LanguagePreference,
   MemberRole,
@@ -294,6 +295,9 @@ interface TripContextValue {
   toggleChecklistItem: (itemId: string) => void;
   addChecklistItem: (label: string, category: ChecklistItem['category']) => void;
   deleteChecklistItem: (itemId: string) => void;
+  toggleGroceryItem: (itemId: string) => void;
+  addGroceryItem: (label: string, category: GroceryCategory) => void;
+  deleteGroceryItem: (itemId: string) => void;
   setFamilyCode: (code: string) => void;
   triggerManualSync: () => Promise<void>;
   refreshCurrentView: () => Promise<void>;
@@ -3349,6 +3353,76 @@ export function TripProvider({ children }: { children: ReactNode }) {
     [mutate, notifyTripChange]
   );
 
+  const toggleGroceryItem = useCallback(
+    (itemId: string) => {
+      const existing = (bundleRef.current.state.groceries ?? []).find(
+        (i) => i.id === itemId
+      );
+      mutate((prev) => ({
+        ...prev,
+        groceries: (prev.groceries ?? []).map((item) =>
+          item.id === itemId ? { ...item, checked: !item.checked } : item
+        ),
+      }));
+      if (existing) {
+        const nextChecked = !existing.checked;
+        notifyTripChange({
+          changeSummaryFr: nextChecked
+            ? `a coché « ${existing.label} » dans les courses`
+            : `a décoché « ${existing.label} » dans les courses`,
+          changeSummaryEn: nextChecked
+            ? `checked "${existing.label}" in groceries`
+            : `unchecked "${existing.label}" in groceries`,
+          sectionLabel: 'Courses',
+          tab: 'infos',
+        });
+      }
+    },
+    [mutate, notifyTripChange]
+  );
+
+  const addGroceryItem = useCallback(
+    (label: string, category: GroceryCategory) => {
+      const trimmed = label.trim();
+      if (!trimmed) return;
+      mutate((prev) => ({
+        ...prev,
+        groceries: [
+          ...(prev.groceries ?? []),
+          { id: generateId('groc'), label: trimmed, category, checked: false },
+        ],
+      }));
+      notifyTripChange({
+        changeSummaryFr: `a ajouté « ${trimmed} » à la liste de courses`,
+        changeSummaryEn: `added "${trimmed}" to the grocery list`,
+        sectionLabel: 'Courses',
+        tab: 'infos',
+      });
+    },
+    [mutate, notifyTripChange]
+  );
+
+  const deleteGroceryItem = useCallback(
+    (itemId: string) => {
+      const existing = (bundleRef.current.state.groceries ?? []).find(
+        (i) => i.id === itemId
+      );
+      mutate((prev) => ({
+        ...prev,
+        groceries: (prev.groceries ?? []).filter((item) => item.id !== itemId),
+      }));
+      if (existing) {
+        notifyTripChange({
+          changeSummaryFr: `a supprimé « ${existing.label} » de la liste de courses`,
+          changeSummaryEn: `deleted "${existing.label}" from the grocery list`,
+          sectionLabel: 'Courses',
+          tab: 'infos',
+        });
+      }
+    },
+    [mutate, notifyTripChange]
+  );
+
   const setFamilyCode = useCallback(
     (rawCode: string) => {
       switchTrip(rawCode);
@@ -3717,6 +3791,9 @@ export function TripProvider({ children }: { children: ReactNode }) {
       toggleChecklistItem,
       addChecklistItem,
       deleteChecklistItem,
+      toggleGroceryItem,
+      addGroceryItem,
+      deleteGroceryItem,
       setFamilyCode,
       triggerManualSync,
       refreshCurrentView,
@@ -3820,6 +3897,9 @@ export function TripProvider({ children }: { children: ReactNode }) {
       toggleChecklistItem,
       addChecklistItem,
       deleteChecklistItem,
+      toggleGroceryItem,
+      addGroceryItem,
+      deleteGroceryItem,
       setFamilyCode,
       triggerManualSync,
       refreshCurrentView,

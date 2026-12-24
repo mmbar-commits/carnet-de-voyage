@@ -22,6 +22,7 @@ import {
   Plus,
   RotateCcw,
   Shield,
+  ShoppingCart,
   Smartphone,
   Square,
   Trash2,
@@ -70,6 +71,7 @@ const DEVELOPER_EMAILS: string[] = String(
 import type {
   ChecklistItem,
   CurrencyCode,
+  GroceryCategory,
   LanguagePreference,
   MemberRole,
 } from '../types/trip';
@@ -85,6 +87,7 @@ type SectionKey =
   | 'th'
   | 'notes'
   | 'checklist'
+  | 'groceries'
   | 'details'
   | 'currencies'
   | 'people'
@@ -147,6 +150,9 @@ export function InfosTab() {
     toggleChecklistItem,
     addChecklistItem,
     deleteChecklistItem,
+    toggleGroceryItem,
+    addGroceryItem,
+    deleteGroceryItem,
     updateTripMeta,
     updateCurrencies,
     addPerson,
@@ -183,6 +189,7 @@ export function InfosTab() {
     th: false,
     notes: false,
     checklist: false,
+    groceries: false,
     details: false,
     currencies: false,
     people: false,
@@ -199,6 +206,9 @@ export function InfosTab() {
   const [copiedTripCode, setCopiedTripCode] = useState(false);
   const [copiedAuthSql, setCopiedAuthSql] = useState(false);
   const [newCheckLabel, setNewCheckLabel] = useState('');
+  const [newGroceryLabel, setNewGroceryLabel] = useState('');
+  const [newGroceryCategory, setNewGroceryCategory] =
+    useState<GroceryCategory>('petit_dej');
   const [newPersonName, setNewPersonName] = useState('');
   const [newPersonAge, setNewPersonAge] = useState('');
   const [newExternalPersonName, setNewExternalPersonName] = useState('');
@@ -1159,6 +1169,165 @@ export function InfosTab() {
             </div>
           )}
         </article>
+
+        {/* Liste de courses */}
+        {(() => {
+          const groceries = state.groceries ?? [];
+          const groceriesCheckedCount = groceries.filter((g) => g.checked).length;
+          const groceryCategoryLabel = (cat: GroceryCategory): string => {
+            const labels: Record<GroceryCategory, { fr: string; en: string }> = {
+              petit_dej: { fr: 'Petit-déj', en: 'Breakfast' },
+              repas: { fr: 'Repas', en: 'Meals' },
+              gouter: { fr: 'Goûters', en: 'Snacks' },
+              boissons: { fr: 'Boissons', en: 'Drinks' },
+              maison: { fr: 'Maison', en: 'Essentials' },
+            };
+            return labels[cat]?.[lang] ?? labels.repas[lang];
+          };
+
+          const handleGrocerySubmit = (e: FormEvent) => {
+            e.preventDefault();
+            if (!newGroceryLabel.trim()) return;
+            addGroceryItem(newGroceryLabel.trim(), newGroceryCategory);
+            setNewGroceryLabel('');
+          };
+
+          return (
+            <article className="ivy-card overflow-hidden rounded-2xl">
+              <button
+                type="button"
+                id="infos-toggle-groceries"
+                onClick={() => toggleSection('groceries')}
+                className="flex w-full items-center justify-between gap-2 px-4 py-3.5 text-left"
+              >
+                <div className="flex items-center gap-2.5">
+                  <ShoppingCart className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
+                  <h3 className="font-editorial text-[21px] font-normal text-[#143B2B]">
+                    {lang === 'fr' ? 'Liste de courses' : 'Grocery list'}
+                  </h3>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11.5px] font-light tabular-nums text-[#5F7067]">
+                    {groceriesCheckedCount}/{groceries.length}
+                  </span>
+                  {openSections.groceries ? (
+                    <ChevronUp className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
+                  )}
+                </div>
+              </button>
+
+              {openSections.groceries && (
+                <div className="border-t border-[#F2EDE4] px-4 py-3">
+                  {groceries.length === 0 ? (
+                    <p className="py-2 text-[12.5px] font-light italic text-[#5F7067]/80">
+                      {lang === 'fr'
+                        ? 'Aucun article pour le moment.'
+                        : 'No grocery items yet.'}
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-[#F2EDE4]">
+                      {groceries.map((item) => (
+                        <li
+                          key={item.id}
+                          className="flex items-start justify-between gap-2 py-2.5"
+                        >
+                          <button
+                            type="button"
+                            disabled={!canEdit}
+                            onClick={() => toggleGroceryItem(item.id)}
+                            className="flex min-w-0 flex-1 items-start gap-2.5 text-left disabled:cursor-default"
+                          >
+                            {item.checked ? (
+                              <CheckSquare className="mt-0.5 h-4 w-4 shrink-0 stroke-[1.6] text-[#143B2B]" />
+                            ) : (
+                              <Square className="mt-0.5 h-4 w-4 shrink-0 stroke-[1.4] text-[#B39258]" />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <span
+                                className={`text-[13px] font-light leading-snug text-[#143B2B] ${
+                                  item.checked ? 'line-through opacity-50' : ''
+                                }`}
+                              >
+                                {item.label}
+                              </span>
+                              <span className="ml-2 inline-block rounded-full bg-[#F4F0E8] px-2 py-0.5 text-[10px] font-normal text-[#5F7067]">
+                                {groceryCategoryLabel(item.category)}
+                              </span>
+                            </div>
+                          </button>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => deleteGroceryItem(item.id)}
+                              aria-label={t.delete}
+                              className="p-0.5 text-[#5F7067]/50 hover:text-[#7C2D36]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5 stroke-[1.5]" />
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {canEdit && (
+                    <form
+                      onSubmit={handleGrocerySubmit}
+                      className="mt-2.5 space-y-2"
+                    >
+                      <div className="flex flex-wrap gap-1">
+                        {(
+                          [
+                            'petit_dej',
+                            'repas',
+                            'gouter',
+                            'boissons',
+                            'maison',
+                          ] as const
+                        ).map((cat) => (
+                          <button
+                            key={cat}
+                            type="button"
+                            onClick={() => setNewGroceryCategory(cat)}
+                            className={`rounded-full border px-2 py-0.5 text-[10.5px] transition ${
+                              newGroceryCategory === cat
+                                ? 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
+                                : 'border-[#ECE7DE] bg-white text-[#5F7067]'
+                            }`}
+                          >
+                            {groceryCategoryLabel(cat)}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={newGroceryLabel}
+                          onChange={(e) => setNewGroceryLabel(e.target.value)}
+                          placeholder={
+                            lang === 'fr'
+                              ? 'Ajouter un article (ex. Lait, Pain, Fruits…)'
+                              : 'Add an item (e.g. Milk, Bread, Fruit…)'
+                          }
+                          className="min-w-0 flex-1 rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2 text-[12.5px] font-light text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          aria-label={t.add}
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#143B2B] text-[#FAF8F4]"
+                        >
+                          <Plus className="h-4 w-4 stroke-[1.6]" />
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              )}
+            </article>
+          );
+        })()}
       </div>
 
       {/* ================================================= */}

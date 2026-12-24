@@ -494,6 +494,7 @@ export function generateTripCode(destination: string, startDate: string): string
 export interface CreateBlankTripInput {
   title: string;
   destination: string;
+  neighborhood?: string;
   startDate: string;
   endDate: string;
   lat: number;
@@ -502,6 +503,14 @@ export interface CreateBlankTripInput {
   tripCurrency: CurrencyCode;
   homeCurrency: CurrencyCode;
   people: string[];
+  travelerAges?: Record<string, number>;
+  budgetGoalGbp?: number;
+  transportSummary?: string;
+  accommodationSummary?: string;
+  prefillChecklist?: boolean;
+  initialChecklist?: import('../types/trip').ChecklistItem[];
+  initialSteps?: import('../types/trip').TripStep[];
+  initialGroceries?: import('../types/trip').GroceryItem[];
 }
 
 export function createBlankTripState(
@@ -510,11 +519,12 @@ export function createBlankTripState(
 ): TripState {
   const cleanDest = input.destination.trim() || 'Destination';
   const cleanTitle = input.title.trim() || `${cleanDest} en Famille`;
-  const days = buildTripDays(input.startDate, input.endDate, cleanDest);
+  const cleanNeighborhood = input.neighborhood?.trim() || cleanDest;
+  const days = buildTripDays(input.startDate, input.endDate, cleanNeighborhood);
   const actualStart = days[0]?.id ?? input.startDate;
   const actualEnd = days[days.length - 1]?.id ?? input.endDate;
   const monogram = buildMonogram(cleanDest, actualStart);
-  const subtitle = formatTripSubtitle(actualStart, actualEnd, cleanDest);
+  const subtitle = formatTripSubtitle(actualStart, actualEnd, cleanNeighborhood);
   const homePerTrip = getApproxRate(input.tripCurrency, input.homeCurrency);
   const eurPerTrip = getApproxRate(input.tripCurrency, 'EUR');
   const cleanPeople =
@@ -524,15 +534,77 @@ export function createBlankTripState(
     {
       id: 'note-transport',
       title: 'Vols / Transports',
-      content: `Numéros de vol ou de train, horaires et transferts vers ${cleanDest}.`,
+      content:
+        input.transportSummary?.trim() ||
+        `Numéros de vol ou de train, horaires et transferts vers ${cleanDest}.`,
     },
     {
       id: 'note-accommodation',
       title: 'Hébergement',
-      content: `Adresse de l’hôtel ou de l’appartement à ${cleanDest}, check-in et codes d’accès.`,
-      mapsQuery: cleanDest,
+      content:
+        input.accommodationSummary?.trim() ||
+        `Adresse de l’hôtel ou de l’appartement à ${cleanDest}, check-in et codes d’accès.`,
+      mapsQuery: cleanNeighborhood,
     },
   ];
+
+  const defaultChecklist: import('../types/trip').ChecklistItem[] = [
+    {
+      id: 'chk-passports',
+      label: 'Passeports, pièces d’identité & visas éventuels',
+      category: 'papiers',
+      checked: false,
+    },
+    {
+      id: 'chk-bookings',
+      label: `Confirmations transports & hébergement (${cleanDest})`,
+      category: 'reservations',
+      checked: false,
+    },
+    {
+      id: 'chk-cards',
+      label: `Cartes bancaires sans frais (${input.tripCurrency}) & plafonds vérifiés`,
+      category: 'papiers',
+      checked: false,
+    },
+    {
+      id: 'chk-luggage',
+      label: 'Bagages, adaptateurs & trousse pharmacie',
+      category: 'bagages',
+      checked: false,
+    },
+  ];
+
+  const finalChecklist =
+    input.initialChecklist !== undefined
+      ? input.initialChecklist
+      : input.prefillChecklist === false
+        ? []
+        : defaultChecklist;
+
+  const finalSteps = input.initialSteps ?? [];
+  const finalExpenses: import('../types/trip').Expense[] = [];
+  for (const step of finalSteps) {
+    if (typeof step.costGbp === 'number' && step.costGbp > 0) {
+      const cat: import('../types/trip').ExpenseCategory =
+        step.kind === 'transport'
+          ? 'transports'
+          : step.kind === 'repas'
+            ? 'repas'
+            : 'activites';
+      finalExpenses.push({
+        id: `exp-init-${step.id}`,
+        dayId: step.dayId,
+        title: step.title,
+        category: cat,
+        amountGbp: Math.round(step.costGbp * 100) / 100,
+        paid: step.bookingStatus === 'reserve',
+        forAll: true,
+        note: 'Suggestion IA · Planning',
+        linkedStepId: step.id,
+      });
+    }
+  }
 
   return {
     version: stateVersion,
@@ -551,35 +623,13 @@ export function createBlankTripState(
       isLondonDefault: false,
     },
     days,
-    steps: [],
+    steps: finalSteps,
     memories: {},
-    expenses: [],
-    checklist: [
-      {
-        id: 'chk-passports',
-        label: 'Passeports, pièces d’identité & visas éventuels',
-        category: 'papiers',
-        checked: false,
-      },
-      {
-        id: 'chk-bookings',
-        label: `Confirmations transports & hébergement (${cleanDest})`,
-        category: 'reservations',
-        checked: false,
-      },
-      {
-        id: 'chk-cards',
-        label: `Cartes bancaires sans frais (${input.tripCurrency}) & plafonds vérifiés`,
-        category: 'papiers',
-        checked: false,
-      },
-      {
-        id: 'chk-luggage',
-        label: 'Bagages, adaptateurs & trousse pharmacie',
-        category: 'bagages',
-        checked: false,
-      },
-    ],
+    expenses: finalExpenses,
+    checklist: finalChecklist,
+    ...(input.initialGroceries && input.initialGroceries.length > 0
+      ? { groceries: input.initialGroceries }
+      : {}),
     rates: {
       madPerGbp: homePerTrip,
       eurPerGbp: eurPerTrip,
@@ -588,7 +638,15 @@ export function createBlankTripState(
       tripCurrency: input.tripCurrency,
       homeCurrency: input.homeCurrency,
     },
+    ...(typeof input.budgetGoalGbp === 'number' &&
+    Number.isFinite(input.budgetGoalGbp) &&
+    input.budgetGoalGbp > 0
+      ? { budgetGoalGbp: Math.round(input.budgetGoalGbp * 100) / 100 }
+      : {}),
     people: [...cleanPeople],
+    ...(input.travelerAges && Object.keys(input.travelerAges).length > 0
+      ? { travelerAges: { ...input.travelerAges } }
+      : {}),
     paymentMethods: [...DEFAULT_CUSTOM_PAYMENT_METHODS],
     practicalNotes,
   };

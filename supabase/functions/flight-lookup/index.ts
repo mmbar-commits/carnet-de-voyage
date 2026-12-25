@@ -42,6 +42,60 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+async function fetchGeminiWithFallback(
+  apiKey: string,
+  payload: unknown
+): Promise<
+  | { ok: true; response: Response; model: string }
+  | { ok: false; status: number; errorText: string }
+> {
+  const primaryModel = (
+    Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite'
+  ).trim();
+  const candidateModels = Array.from(
+    new Set([
+      primaryModel,
+      'gemini-3.5-flash-lite',
+      'gemini-3.5-flash',
+      'gemini-2.5-flash-lite',
+    ])
+  ).filter(Boolean);
+
+  const body = JSON.stringify(payload);
+  let lastStatus = 502;
+  let lastErrText = '';
+
+  for (let i = 0; i < candidateModels.length; i += 1) {
+    const model = candidateModels[i];
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      model
+    )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+    });
+    if (res.ok) {
+      return { ok: true, response: res, model };
+    }
+    lastStatus = res.status;
+    lastErrText = await res.text();
+    const isRetryable =
+      res.status === 404 ||
+      res.status === 429 ||
+      res.status === 500 ||
+      res.status === 502 ||
+      res.status === 503 ||
+      res.status === 504;
+    if (!isRetryable) break;
+    if (i < candidateModels.length - 1) {
+      await new Promise((resolve) => setTimeout(resolve, 450));
+    }
+  }
+
+  return { ok: false, status: lastStatus, errorText: lastErrText };
+}
+
 function normalizeFlightNumber(raw: string): string {
   return raw.replace(/\s+/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
@@ -176,29 +230,27 @@ Respond ONLY with a valid JSON object (no surrounding text, no markdown):
 }
 List up to 8 real flights maximum. Never invent fake flight numbers.`;
 
-      const model = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite').trim();
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-        model
-      )}:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
-      const geminiRes = await fetch(geminiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: routePrompt }] }],
-          tools: [{ google_search: {} }],
-          generationConfig: { temperature: 0.1 },
-        }),
+      const geminiResult = await fetchGeminiWithFallback(geminiApiKey, {
+        contents: [{ role: 'user', parts: [{ text: routePrompt }] }],
+        tools: [{ google_search: {} }],
+        generationConfig: { temperature: 0.1 },
       });
 
-      if (!geminiRes.ok) {
-        const errText = await geminiRes.text();
+      if (!geminiResult.ok) {
         return jsonResponse(
-          { error: `Gemini error (${geminiRes.status}): ${errText.slice(0, 180)}` },
+          {
+            error:
+              geminiResult.status === 503 || geminiResult.status === 429
+                ? lang === 'fr'
+                  ? 'Le service de recherche est momentanément occupé. Réessayez dans quelques secondes.'
+                  : 'Flight search is momentarily busy. Please try again in a few seconds.'
+                : `Gemini error (${geminiResult.status}): ${geminiResult.errorText.slice(0, 180)}`,
+          },
           502
         );
       }
 
-      const geminiJson = (await geminiRes.json()) as {
+      const geminiJson = (await geminiResult.response.json()) as {
         candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
       };
       const rawText =
@@ -279,31 +331,30 @@ Respond ONLY with a valid JSON object (no surrounding text, no markdown) with th
 }
 If a detail cannot be reliably found, leave an empty string "". Never fabricate times.`;
 
-    const model = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite').trim();
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
-
-    const geminiRes = await fetch(geminiUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        tools: [{ google_search: {} }],
-        generationConfig: {
-          temperature: 0.1,
-          maxOutputTokens: 1024,
-        },
-      }),
+    const geminiResult = await fetchGeminiWithFallback(geminiApiKey, {
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      tools: [{ google_search: {} }],
+      generationConfig: {
+        temperature: 0.1,
+        maxOutputTokens: 1024,
+      },
     });
 
-    if (!geminiRes.ok) {
-      const errText = await geminiRes.text();
+    if (!geminiResult.ok) {
       return jsonResponse(
-        { error: `Gemini error (${geminiRes.status}): ${errText.slice(0, 240)}` },
+        {
+          error:
+            geminiResult.status === 503 || geminiResult.status === 429
+              ? lang === 'fr'
+                ? 'Le service de recherche est momentanément occupé. Réessayez dans quelques secondes.'
+                : 'Flight lookup is momentarily busy. Please try again in a few seconds.'
+              : `Gemini error (${geminiResult.status}): ${geminiResult.errorText.slice(0, 240)}`,
+        },
         502
       );
     }
 
-    const geminiData = await geminiRes.json();
+    const geminiData = await geminiResult.response.json();
     const parts: Array<{ text?: string }> =
       geminiData?.candidates?.[0]?.content?.parts ?? [];
     const combinedText = parts

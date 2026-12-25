@@ -190,27 +190,71 @@ RETURN A JSON OBJECT WITH ONLY THESE KEYS:
 ${requestedParts.join('\n')}`;
 
   try {
-    const model = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite').trim();
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      model
-    )}:generateContent?key=${encodeURIComponent(geminiKey)}`;
-    const geminiRes = await fetch(geminiUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemInstruction }] },
-        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        generationConfig: {
-          temperature: 0.5,
-          responseMimeType: 'application/json',
-        },
-      }),
+    const primaryModel = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite').trim();
+    const candidateModels = Array.from(
+      new Set([
+        primaryModel,
+        'gemini-3.5-flash-lite',
+        'gemini-3.5-flash',
+        'gemini-2.5-flash-lite',
+      ])
+    ).filter(Boolean);
+
+    const requestBody = JSON.stringify({
+      systemInstruction: { parts: [{ text: systemInstruction }] },
+      contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+      generationConfig: {
+        temperature: 0.5,
+        responseMimeType: 'application/json',
+      },
     });
 
-    if (!geminiRes.ok) {
-      const errText = await geminiRes.text();
+    let geminiRes: Response | null = null;
+    let lastStatus = 502;
+    let lastErrText = '';
+
+    for (let i = 0; i < candidateModels.length; i += 1) {
+      const m = candidateModels[i];
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        m
+      )}:generateContent?key=${encodeURIComponent(geminiKey)}`;
+      const res = await fetch(geminiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: requestBody,
+      });
+      if (res.ok) {
+        geminiRes = res;
+        break;
+      }
+      lastStatus = res.status;
+      lastErrText = await res.text();
+      if (
+        res.status === 404 ||
+        res.status === 429 ||
+        res.status === 500 ||
+        res.status === 502 ||
+        res.status === 503 ||
+        res.status === 504
+      ) {
+        if (i < candidateModels.length - 1) {
+          await new Promise((r) => setTimeout(r, 500));
+        }
+        continue;
+      }
+      break;
+    }
+
+    if (!geminiRes) {
       return jsonResponse(
-        { error: `Gemini error (${geminiRes.status}): ${errText.slice(0, 180)}` },
+        {
+          error:
+            lastStatus === 503 || lastStatus === 429
+              ? body.language === 'fr'
+                ? 'Gemini est momentanément occupé. Réessayez dans quelques secondes.'
+                : 'Gemini is momentarily busy. Please try again in a few seconds.'
+              : `Gemini error (${lastStatus}): ${lastErrText.slice(0, 180)}`,
+        },
         502
       );
     }

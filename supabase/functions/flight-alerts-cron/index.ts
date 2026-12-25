@@ -219,18 +219,50 @@ Respond ONLY with a valid JSON object (no markdown, no extra text):
 }
 Never invent a gate or delay if not confirmed.`;
 
-    const model = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite').trim();
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
-    const res = await fetch(geminiUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        tools: [{ google_search: {} }],
-        generationConfig: { temperature: 0.1, maxOutputTokens: 512 },
-      }),
+    const primaryModel = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite').trim();
+    const candidateModels = Array.from(
+      new Set([
+        primaryModel,
+        'gemini-3.5-flash-lite',
+        'gemini-3.5-flash',
+        'gemini-2.5-flash-lite',
+      ])
+    ).filter(Boolean);
+    const requestBody = JSON.stringify({
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      tools: [{ google_search: {} }],
+      generationConfig: { temperature: 0.1, maxOutputTokens: 512 },
     });
-    if (!res.ok) return null;
+
+    let res: Response | null = null;
+    for (let i = 0; i < candidateModels.length; i += 1) {
+      const m = candidateModels[i];
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
+      const attempt = await fetch(geminiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: requestBody,
+      });
+      if (attempt.ok) {
+        res = attempt;
+        break;
+      }
+      if (
+        attempt.status === 404 ||
+        attempt.status === 429 ||
+        attempt.status === 500 ||
+        attempt.status === 502 ||
+        attempt.status === 503 ||
+        attempt.status === 504
+      ) {
+        if (i < candidateModels.length - 1) {
+          await new Promise((r) => setTimeout(r, 450));
+        }
+        continue;
+      }
+      break;
+    }
+    if (!res) return null;
     const data = await res.json();
     const parts: Array<{ text?: string }> = data?.candidates?.[0]?.content?.parts ?? [];
     const text = parts.map((p) => (typeof p.text === 'string' ? p.text : '')).join('\n');

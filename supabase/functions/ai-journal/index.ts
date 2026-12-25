@@ -208,35 +208,74 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: 'At least one step is required to draft the journal.' }, 400);
   }
 
-  const model = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite').trim();
+  const primaryModel = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite').trim();
+  const candidateModels = Array.from(
+    new Set([
+      primaryModel,
+      'gemini-3.5-flash-lite',
+      'gemini-3.5-flash',
+      'gemini-2.5-flash-lite',
+    ])
+  ).filter(Boolean);
   const prompt = buildPrompt(body);
 
   try {
-    const geminiRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-        model
-      )}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.7,
-            maxOutputTokens: 1400,
-          },
-        }),
-      }
-    );
+    const requestBody = JSON.stringify({
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        temperature: 0.7,
+        maxOutputTokens: 1400,
+      },
+    });
 
-    if (!geminiRes.ok) {
-      const errText = await geminiRes.text();
+    let geminiRes: Response | null = null;
+    let lastStatus = 502;
+    let lastErrText = '';
+
+    for (let i = 0; i < candidateModels.length; i += 1) {
+      const m = candidateModels[i];
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+          m
+        )}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: requestBody,
+        }
+      );
+      if (res.ok) {
+        geminiRes = res;
+        break;
+      }
+      lastStatus = res.status;
+      lastErrText = await res.text();
+      if (
+        res.status === 404 ||
+        res.status === 429 ||
+        res.status === 500 ||
+        res.status === 502 ||
+        res.status === 503 ||
+        res.status === 504
+      ) {
+        if (i < candidateModels.length - 1) {
+          await new Promise((r) => setTimeout(r, 500));
+        }
+        continue;
+      }
+      break;
+    }
+
+    if (!geminiRes) {
       return jsonResponse(
         {
           error: 'GEMINI_UPSTREAM_ERROR',
-          status: geminiRes.status,
-          message: errText.slice(0, 300),
+          status: lastStatus,
+          message:
+            lastStatus === 503 || lastStatus === 429
+              ? 'Gemini est momentanément occupé. Réessayez dans quelques secondes.'
+              : lastErrText.slice(0, 300),
         },
         502
       );

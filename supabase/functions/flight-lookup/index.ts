@@ -325,6 +325,23 @@ List up to 8 real flights maximum. Never invent fake flight numbers.`;
         });
       }
 
+      const toMinutes = (timeStr: string): number => {
+        const m = timeStr.match(/(\d{1,2})\s*[:hH]\s*(\d{2})/);
+        if (!m) return Number.MAX_SAFE_INTEGER;
+        const hh = Number(m[1]);
+        const mm = Number(m[2]);
+        if (!Number.isFinite(hh) || !Number.isFinite(mm)) {
+          return Number.MAX_SAFE_INTEGER;
+        }
+        return hh * 60 + mm;
+      };
+
+      flights.sort((a, b) => {
+        const diff = toMinutes(a.departure) - toMinutes(b.departure);
+        if (diff !== 0) return diff;
+        return a.flightNumber.localeCompare(b.flightNumber);
+      });
+
       return jsonResponse({ flights }, 200);
     }
 

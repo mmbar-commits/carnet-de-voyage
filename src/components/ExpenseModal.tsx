@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Trash2, X } from 'lucide-react';
 import {
@@ -14,6 +14,66 @@ import {
   getIndividualTravelers,
   resolveExpensePeople,
 } from '../utils/expensePeople';
+
+const LAST_PAYMENT_STORAGE_PREFIX = 'carnet-last-payment-method-v1';
+
+const EXPENSE_CATEGORIES: ExpenseCategory[] = [
+  'repas',
+  'activites',
+  'transports',
+  'courses',
+  'shopping',
+  'cadeaux',
+  'logement',
+  'extras',
+];
+
+function loadLastPaymentMethod(
+  userId: string | undefined,
+  tripId: string | null,
+  availableMethods: string[]
+): string {
+  if (typeof window === 'undefined') return '';
+  const userKey = userId ?? 'anon';
+  const keys = [
+    ...(tripId ? [`${LAST_PAYMENT_STORAGE_PREFIX}:${userKey}:${tripId}`] : []),
+    `${LAST_PAYMENT_STORAGE_PREFIX}:${userKey}`,
+  ];
+  try {
+    for (const key of keys) {
+      const saved = window.localStorage.getItem(key);
+      if (saved && availableMethods.includes(saved)) {
+        return saved;
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return '';
+}
+
+function saveLastPaymentMethod(
+  userId: string | undefined,
+  tripId: string | null,
+  method: string
+): void {
+  if (typeof window === 'undefined' || !method) return;
+  const userKey = userId ?? 'anon';
+  try {
+    if (tripId) {
+      window.localStorage.setItem(
+        `${LAST_PAYMENT_STORAGE_PREFIX}:${userKey}:${tripId}`,
+        method
+      );
+    }
+    window.localStorage.setItem(
+      `${LAST_PAYMENT_STORAGE_PREFIX}:${userKey}`,
+      method
+    );
+  } catch {
+    // Ignore storage access errors
+  }
+}
 
 interface ExpenseModalProps {
   defaultDayId: string;
@@ -47,7 +107,7 @@ export function ExpenseModal({
   onDelete,
 }: ExpenseModalProps) {
   useModalBackHandler(true, onClose);
-  const { lang, state, days } = useTrip();
+  const { lang, state, days, authUser, activeTripId } = useTrip();
   const t = UI_TEXT[lang];
   const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
   const { tripCurrency, homeCurrency } = state.currencies;
@@ -82,8 +142,10 @@ export function ExpenseModal({
   const [amountGbp, setAmountGbp] = useState(
     initialExpense ? String(initialExpense.amountGbp) : ''
   );
-  const [paymentMethod, setPaymentMethod] = useState(
-    initialExpense?.paymentMethod ?? ''
+  const [paymentMethod, setPaymentMethod] = useState(() =>
+    initialExpense
+      ? (initialExpense.paymentMethod ?? '')
+      : loadLastPaymentMethod(authUser?.id, activeTripId, state.paymentMethods)
   );
   const [forAll, setForAll] = useState(initialAssigned.forAll);
   const [selectedPeople, setSelectedPeople] = useState<string[]>(
@@ -91,6 +153,20 @@ export function ExpenseModal({
   );
   const [paid, setPaid] = useState(initialExpense?.paid ?? defaultPaid ?? false);
   const [note, setNote] = useState(initialExpense?.note ?? '');
+
+  const activeCategoryBtnRef = useRef<HTMLButtonElement | null>(null);
+  const activePaymentBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    activeCategoryBtnRef.current?.scrollIntoView({
+      inline: 'center',
+      block: 'nearest',
+    });
+    activePaymentBtnRef.current?.scrollIntoView({
+      inline: 'center',
+      block: 'nearest',
+    });
+  }, []);
 
   const individualTravelers = useMemo(
     () => getIndividualTravelers(state.people),
@@ -127,6 +203,10 @@ export function ExpenseModal({
     const amountInTrip =
       !sameCurrency && inputCurrency === 'home' ? numeric / homePerTrip : numeric;
     const cleanPeople = forAll ? [] : selectedPeople.filter(Boolean);
+
+    if (paymentMethod) {
+      saveLastPaymentMethod(authUser?.id, activeTripId, paymentMethod);
+    }
 
     onSave({
       dayId,
@@ -287,66 +367,86 @@ export function ExpenseModal({
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label
-                htmlFor="expense-category-input"
-                className="mb-1 block text-[11px] font-normal uppercase tracking-wider text-[#5F7067]"
-              >
-                {t.budget.categoryField}
-              </label>
-              <select
-                id="expense-category-input"
-                value={category}
-                onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
-                className="w-full rounded-xl border border-[#ECE7DE] bg-white px-3 py-2.5 font-normal text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
-              >
-                {(
-                  [
-                    'logement',
-                    'activites',
-                    'repas',
-                    'courses',
-                    'transports',
-                    'shopping',
-                    'cadeaux',
-                    'extras',
-                  ] as const
-                ).map((c) => (
-                  <option key={c} value={c}>
+          <div>
+            <span className="mb-1.5 block text-[11px] font-normal uppercase tracking-wider text-[#5F7067]">
+              {t.budget.categoryField}
+            </span>
+            <div
+              role="radiogroup"
+              aria-label={t.budget.categoryField}
+              className="no-scrollbar flex flex-nowrap gap-1.5 overflow-x-auto rounded-xl border border-[#ECE7DE] bg-white p-2"
+            >
+              {EXPENSE_CATEGORIES.map((c) => {
+                const active = category === c;
+                return (
+                  <button
+                    key={c}
+                    ref={active ? activeCategoryBtnRef : undefined}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setCategory(c)}
+                    className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11.5px] transition ${
+                      active
+                        ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
+                        : 'border border-[#ECE7DE] bg-[#FAF8F4] font-light text-[#143B2B]'
+                    }`}
+                  >
                     {getCategoryLabel(c, lang)}
-                  </option>
-                ))}
-              </select>
+                  </button>
+                );
+              })}
             </div>
+          </div>
 
-            <div>
-              <label
-                htmlFor="expense-payment-input"
-                className="mb-1 block text-[11px] font-normal uppercase tracking-wider text-[#5F7067]"
+          <div>
+            <span className="mb-1.5 block text-[11px] font-normal uppercase tracking-wider text-[#5F7067]">
+              {t.budget.paymentField}
+            </span>
+            <div
+              role="radiogroup"
+              aria-label={t.budget.paymentField}
+              className="no-scrollbar flex flex-nowrap gap-1.5 overflow-x-auto rounded-xl border border-[#ECE7DE] bg-white p-2"
+            >
+              <button
+                ref={paymentMethod === '' ? activePaymentBtnRef : undefined}
+                type="button"
+                role="radio"
+                aria-checked={paymentMethod === ''}
+                onClick={() => setPaymentMethod('')}
+                className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11.5px] transition ${
+                  paymentMethod === ''
+                    ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
+                    : 'border border-[#ECE7DE] bg-[#FAF8F4] font-light text-[#5F7067]'
+                }`}
               >
-                {t.budget.paymentField}
-              </label>
-              <select
-                id="expense-payment-input"
-                value={paymentMethod}
-                onChange={(e) => setPaymentMethod(e.target.value)}
-                className="w-full rounded-xl border border-[#ECE7DE] bg-white px-3 py-2.5 font-normal text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
-              >
-                <option value="">{t.budget.unspecified}</option>
-                {paymentOptions.map((method) => {
-                  const owner = state.paymentMethodOwners?.[method];
-                  const label =
-                    owner && !method.toLowerCase().includes(owner.toLowerCase())
-                      ? `${method} (${owner})`
-                      : method;
-                  return (
-                    <option key={method} value={method}>
-                      {label}
-                    </option>
-                  );
-                })}
-              </select>
+                {t.budget.unspecified}
+              </button>
+              {paymentOptions.map((method) => {
+                const active = paymentMethod === method;
+                const owner = state.paymentMethodOwners?.[method];
+                const label =
+                  owner && !method.toLowerCase().includes(owner.toLowerCase())
+                    ? `${method} (${owner})`
+                    : method;
+                return (
+                  <button
+                    key={method}
+                    ref={active ? activePaymentBtnRef : undefined}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setPaymentMethod(method)}
+                    className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11.5px] transition ${
+                      active
+                        ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
+                        : 'border border-[#ECE7DE] bg-[#FAF8F4] font-light text-[#143B2B]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -354,14 +454,14 @@ export function ExpenseModal({
             <span className="mb-1.5 block text-[11px] font-normal uppercase tracking-wider text-[#5F7067]">
               {t.budget.personField}
             </span>
-            <div className="flex flex-wrap gap-1.5 rounded-xl border border-[#ECE7DE] bg-white p-2.5">
+            <div className="no-scrollbar flex flex-nowrap gap-1.5 overflow-x-auto rounded-xl border border-[#ECE7DE] bg-white p-2">
               <button
                 type="button"
                 onClick={() => {
                   setForAll((v) => !v);
                   setSelectedPeople([]);
                 }}
-                className={`rounded-full px-3 py-1 text-[11.5px] transition ${
+                className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11.5px] transition ${
                   forAll
                     ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
                     : 'border border-[#ECE7DE] bg-[#FAF8F4] font-light text-[#5F7067]'
@@ -376,7 +476,7 @@ export function ExpenseModal({
                     key={p}
                     type="button"
                     onClick={() => togglePersonChip(p)}
-                    className={`rounded-full px-3 py-1 text-[11.5px] transition ${
+                    className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11.5px] transition ${
                       active
                         ? 'bg-[#B39258] font-medium text-white'
                         : 'border border-[#ECE7DE] bg-[#FAF8F4] font-light text-[#143B2B]'
@@ -394,7 +494,7 @@ export function ExpenseModal({
                     type="button"
                     onClick={() => togglePersonChip(p)}
                     title={lang === 'fr' ? 'Hors voyage' : 'Non-traveler'}
-                    className={`rounded-full px-3 py-1 text-[11.5px] transition ${
+                    className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11.5px] transition ${
                       active
                         ? 'bg-[#7C2D36] font-medium text-white'
                         : 'border border-dashed border-[#D8CEBC] bg-[#FAF8F4] font-light text-[#5F7067]'

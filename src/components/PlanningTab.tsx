@@ -7,6 +7,7 @@ import {
   ChevronRight,
   List,
   Plus,
+  Ticket,
   UtensilsCrossed,
 } from 'lucide-react';
 import { formatCurrencyAmount } from '../data/currencies';
@@ -357,7 +358,13 @@ export function PlanningTab() {
                               {step.timeStart}
                             </span>
 
-                            <span className="relative flex h-5 w-5 shrink-0 items-center justify-center">
+                            <span
+                              className={`relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
+                                step.done
+                                  ? 'border-[#E6EAE7] bg-[#F2F4F2]'
+                                  : 'border-[#ECE7DE] bg-[#FAF8F4]'
+                              }`}
+                            >
                               {isMeal ? (
                                 <UtensilsCrossed
                                   className={`h-3.5 w-3.5 stroke-[1.6] text-[#B39258] ${
@@ -372,8 +379,8 @@ export function PlanningTab() {
                                   }`}
                                 />
                               ) : (
-                                <span
-                                  className={`h-1.5 w-1.5 rounded-full bg-[#143B2B]/60 ${
+                                <Ticket
+                                  className={`h-3.5 w-3.5 stroke-[1.6] text-[#143B2B] ${
                                     step.done ? 'opacity-50' : ''
                                   }`}
                                 />

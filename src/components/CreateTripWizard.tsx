@@ -13,6 +13,7 @@ import {
   MapPin,
   Plane,
   Plus,
+  Search,
   ShoppingCart,
   Sparkles,
   Trash2,
@@ -27,7 +28,11 @@ import {
   geocodeDestination,
 } from '../data/tripFactory';
 import { getWeatherConditionLabel } from '../i18n/translations';
-import { generateTripSetupRemote } from '../store/sync';
+import {
+  generateTripSetupRemote,
+  searchFlightsByRouteRemote,
+  type FlightLookupData,
+} from '../store/sync';
 import { useTrip } from '../store/TripContext';
 import {
   fetchOpenMeteoWeather,
@@ -40,6 +45,7 @@ import type {
   CurrencyCode,
   GroceryCategory,
   GroceryItem,
+  TripFlight,
   TripStep,
 } from '../types/trip';
 import { useModalBackHandler } from '../utils/backNavigation';
@@ -130,6 +136,12 @@ export function CreateTripWizard({
   const [accommodationChoice, setAccommodationChoice] =
     useState<AccommodationChoice>('appartement');
   const [logisticsNote, setLogisticsNote] = useState('');
+  const [departureCity, setDepartureCity] = useState('');
+  const [flightSearchDir, setFlightSearchDir] = useState<'outbound' | 'inbound'>('outbound');
+  const [flightSearching, setFlightSearching] = useState(false);
+  const [flightSearchResults, setFlightSearchResults] = useState<FlightLookupData[]>([]);
+  const [flightSearchError, setFlightSearchError] = useState<string | null>(null);
+  const [selectedFlights, setSelectedFlights] = useState<TripFlight[]>([]);
 
   // Step 5: Trip Balance & Pace
   const [balanceWeights, setBalanceWeights] = useState<Record<string, number>>({
@@ -443,6 +455,77 @@ export function CreateTripWizard({
     setStep((s) => Math.max(1, s - 1));
   };
 
+  const handleWizardFlightSearch = async (dir: 'outbound' | 'inbound') => {
+    const destName = resolvedGeo?.name || destination.trim();
+    const depName = departureCity.trim();
+    if (!depName || !destName) {
+      setFlightSearchError(
+        isFr
+          ? 'Indiquez votre ville de départ pour lister les vols.'
+          : 'Enter your departure city to list flights.'
+      );
+      return;
+    }
+    setFlightSearchDir(dir);
+    setFlightSearching(true);
+    setFlightSearchError(null);
+    setFlightSearchResults([]);
+    try {
+      const fromCity = dir === 'outbound' ? depName : destName;
+      const toCity = dir === 'outbound' ? destName : depName;
+      const searchDate = dir === 'outbound' ? startDate : effectiveEndDate;
+      const list = await searchFlightsByRouteRemote({
+        fromCity,
+        toCity,
+        date: searchDate,
+        language: lang,
+      });
+      setFlightSearchResults(list);
+      if (list.length === 0) {
+        setFlightSearchError(
+          isFr
+            ? 'Aucun vol trouvé pour ce trajet.'
+            : 'No flights found for this route.'
+        );
+      }
+    } catch (err: unknown) {
+      setFlightSearchError(
+        err instanceof Error
+          ? err.message
+          : isFr
+            ? 'Erreur lors de la recherche de vols.'
+            : 'Flight search error.'
+      );
+    } finally {
+      setFlightSearching(false);
+    }
+  };
+
+  const handleSelectWizardFlight = (item: FlightLookupData) => {
+    const flightDate =
+      flightSearchDir === 'outbound' ? startDate : effectiveEndDate;
+    const newFlight: TripFlight = {
+      id: `flt-${flightSearchDir}-${Date.now()}`,
+      direction: flightSearchDir,
+      flightNumber: item.flightNumber,
+      airline: item.airline || undefined,
+      date: flightDate,
+      from: item.from,
+      to: item.to,
+      departure: item.departure,
+      arrival: item.arrival,
+      fromTerminal: item.fromTerminal || undefined,
+      toTerminal: item.toTerminal || undefined,
+      gateNote: item.gateNote || undefined,
+      statusUrl: item.statusUrl || undefined,
+    };
+    setSelectedFlights((prev) => [
+      ...prev.filter((f) => f.direction !== flightSearchDir),
+      newFlight,
+    ]);
+    setFlightSearchResults([]);
+  };
+
   const handleFinalCreate = async () => {
     if (submitting) return;
     const cleanDest = destination.trim();
@@ -714,6 +797,8 @@ export function CreateTripWizard({
         initialChecklist,
         initialSteps,
         initialGroceries,
+        initialFlights:
+          selectedFlights.length > 0 ? selectedFlights : undefined,
       });
 
       if (!res.ok) {
@@ -1210,6 +1295,141 @@ export function CreateTripWizard({
                       ))}
                     </div>
                   </div>
+
+                  {transportChoice === 'avion' && (
+                    <div className="space-y-2.5 rounded-2xl border border-[#ECE7DE] bg-white p-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-[#5F7067]">
+                          <Search className="h-3.5 w-3.5 text-[#B39258]" />
+                          <span>
+                            {isFr
+                              ? 'Rechercher vos vols (optionnel)'
+                              : 'Find your flights (optional)'}
+                          </span>
+                        </span>
+                      </div>
+
+                      <input
+                        type="text"
+                        value={departureCity}
+                        onChange={(e) => setDepartureCity(e.target.value)}
+                        placeholder={
+                          isFr
+                            ? 'Ville de départ (ex. Casablanca, Paris…)'
+                            : 'Departure city (e.g. Casablanca, Paris…)'
+                        }
+                        className="w-full rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2 text-[12.5px] text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
+                      />
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={flightSearching || !departureCity.trim()}
+                          onClick={() => void handleWizardFlightSearch('outbound')}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#143B2B]/25 bg-[#FAF8F4] py-2 text-[11.5px] font-medium text-[#143B2B] transition hover:border-[#143B2B] disabled:opacity-45"
+                        >
+                          {flightSearching && flightSearchDir === 'outbound' ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Search className="h-3.5 w-3.5 text-[#B39258]" />
+                          )}
+                          <span>{isFr ? 'Vols aller' : 'Outbound flights'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={flightSearching || !departureCity.trim()}
+                          onClick={() => void handleWizardFlightSearch('inbound')}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#143B2B]/25 bg-[#FAF8F4] py-2 text-[11.5px] font-medium text-[#143B2B] transition hover:border-[#143B2B] disabled:opacity-45"
+                        >
+                          {flightSearching && flightSearchDir === 'inbound' ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Search className="h-3.5 w-3.5 text-[#B39258]" />
+                          )}
+                          <span>{isFr ? 'Vols retour' : 'Return flights'}</span>
+                        </button>
+                      </div>
+
+                      {flightSearchError && (
+                        <p className="rounded-xl bg-[#FCF5F5] px-2.5 py-1.5 text-[11px] text-[#7C2D36]">
+                          {flightSearchError}
+                        </p>
+                      )}
+
+                      {flightSearchResults.length > 0 && (
+                        <div className="max-h-44 space-y-1.5 overflow-y-auto pt-1">
+                          {flightSearchResults.map((item) => (
+                            <button
+                              key={item.flightNumber}
+                              type="button"
+                              onClick={() => handleSelectWizardFlight(item)}
+                              className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-2.5 py-2 text-left transition hover:border-[#B39258] hover:bg-white"
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate text-[12px] font-semibold text-[#143B2B]">
+                                  {item.flightNumber}{' '}
+                                  {item.airline && (
+                                    <span className="font-light text-[#5F7067]">
+                                      · {item.airline}
+                                    </span>
+                                  )}
+                                </p>
+                                <p className="truncate text-[10.5px] font-light text-[#5F7067]">
+                                  {item.from} → {item.to}
+                                </p>
+                              </div>
+                              <div className="shrink-0 text-right tabular-nums">
+                                <p className="text-[11px] font-medium text-[#143B2B]">
+                                  {item.departure || '—'} → {item.arrival || '—'}
+                                </p>
+                                <span className="text-[10px] font-medium text-[#8F7038]">
+                                  {isFr ? 'Choisir' : 'Select'}
+                                </span>
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {selectedFlights.length > 0 && (
+                        <div className="space-y-1.5 border-t border-[#F2EDE4] pt-2">
+                          {selectedFlights.map((flt) => (
+                            <div
+                              key={flt.id}
+                              className="flex items-center justify-between gap-2 rounded-xl bg-[#EEF5F1] px-2.5 py-1.5 text-[11.5px] text-[#143B2B]"
+                            >
+                              <span className="truncate">
+                                <strong>
+                                  {flt.direction === 'outbound'
+                                    ? isFr
+                                      ? 'Aller'
+                                      : 'Out'
+                                    : isFr
+                                      ? 'Retour'
+                                      : 'Back'}
+                                  {' · '}
+                                  {flt.flightNumber}
+                                </strong>{' '}
+                                ({flt.departure || '—'}→{flt.arrival || '—'})
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSelectedFlights((prev) =>
+                                    prev.filter((f) => f.id !== flt.id)
+                                  )
+                                }
+                                aria-label={isFr ? 'Retirer' : 'Remove'}
+                                className="p-0.5 text-[#5F7067] hover:text-[#7C2D36]"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   <div>
                     <p className="mb-2 text-[11px] font-medium uppercase tracking-wider text-[#5F7067]">

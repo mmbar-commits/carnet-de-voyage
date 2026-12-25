@@ -8,6 +8,7 @@ import {
   MapPin,
   Navigation,
   Pencil,
+  Plus,
   TrainFront,
   Users,
   UtensilsCrossed,
@@ -25,9 +26,15 @@ import {
   UI_TEXT,
 } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
-import type { BookingStatus, TransportMode, TripStep } from '../types/trip';
+import type {
+  BookingStatus,
+  ExpenseCategory,
+  TransportMode,
+  TripStep,
+} from '../types/trip';
 import { computeStepCompatibility } from '../utils/compatibility';
 import { formatExpensePeopleLabel } from '../utils/expensePeople';
+import { ExpenseModal } from './ExpenseModal';
 import { TransportModeIcon } from './TransportModeIcon';
 
 const BOOKING_STYLE: Record<BookingStatus, string> = {
@@ -87,10 +94,11 @@ export function StepCard({
   onMoveDown,
   onMoveToDay,
 }: StepCardProps) {
-  const { lang, days, state, canEdit } = useTrip();
+  const { lang, days, state, canEdit, addStepExpense } = useTrip();
   const t = UI_TEXT[lang];
   const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
   const [expanded, setExpanded] = useState(false);
+  const [expenseModalOpen, setExpenseModalOpen] = useState(false);
   const mapsUrl = buildMapsUrl(
     step,
     state.meta.destination,
@@ -385,20 +393,33 @@ export function StepCard({
           )}
         </div>
 
-        <button
-          type="button"
-          id={`expand-step-btn-${step.id}`}
-          onClick={() => setExpanded((v) => !v)}
-          aria-expanded={expanded}
-          className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-normal text-[#8F7038]"
-        >
-          <span>{expanded ? t.less : t.details}</span>
-          {expanded ? (
-            <ChevronUp className="h-3.5 w-3.5 stroke-[1.6]" />
-          ) : (
-            <ChevronDown className="h-3.5 w-3.5 stroke-[1.6]" />
+        <div className="flex shrink-0 items-center gap-2">
+          {canEdit && (
+            <button
+              type="button"
+              id={`add-expense-card-btn-${step.id}`}
+              onClick={() => setExpenseModalOpen(true)}
+              className="inline-flex items-center gap-1 rounded-full border border-[#ECE7DE] bg-[#FAF8F4] px-2 py-0.5 text-[11px] font-normal text-[#143B2B] transition hover:border-[#B39258]"
+            >
+              <Plus className="h-3 w-3 stroke-[1.8] text-[#B39258]" />
+              <span>{lang === 'fr' ? 'Dépense' : 'Expense'}</span>
+            </button>
           )}
-        </button>
+          <button
+            type="button"
+            id={`expand-step-btn-${step.id}`}
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+            className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-normal text-[#8F7038]"
+          >
+            <span>{expanded ? t.less : t.details}</span>
+            {expanded ? (
+              <ChevronUp className="h-3.5 w-3.5 stroke-[1.6]" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5 stroke-[1.6]" />
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Progressive disclosure */}
@@ -488,6 +509,11 @@ export function StepCard({
                             {getCategoryLabel(item.category, lang)}
                           </span>
                         )}
+                        {item.paymentMethod && (
+                          <span className="rounded-full bg-[#F5F1E8] px-2 py-0.5 text-[10.5px] font-light text-[#8F7038]">
+                            {item.paymentMethod}
+                          </span>
+                        )}
                         {who && (
                           <span className="rounded-full bg-[#F5F1E8] px-2 py-0.5 text-[10.5px] font-light text-[#5F7067]">
                             {who}
@@ -566,6 +592,37 @@ export function StepCard({
             </div>
           )}
         </div>
+      )}
+
+      {expenseModalOpen && (
+        <ExpenseModal
+          defaultDayId={step.dayId}
+          defaultCategory={
+            (isTransport
+              ? 'transports'
+              : isMeal
+                ? 'repas'
+                : 'activites') as ExpenseCategory
+          }
+          defaultForAll={!(step.participants && step.participants.length > 0)}
+          defaultPeople={step.participants}
+          defaultPaid={Boolean(step.done) || step.bookingStatus === 'reserve'}
+          hideDaySelector
+          modalSubtitle={step.title}
+          onClose={() => setExpenseModalOpen(false)}
+          onSave={(expData) => {
+            addStepExpense(step.id, {
+              label: expData.title,
+              amount: expData.amountGbp,
+              category: expData.category,
+              paymentMethod: expData.paymentMethod,
+              paid: expData.paid,
+              note: expData.note,
+              forAll: expData.forAll,
+              people: expData.people,
+            });
+          }}
+        />
       )}
     </article>
   );

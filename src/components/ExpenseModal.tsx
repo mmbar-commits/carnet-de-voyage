@@ -18,6 +18,14 @@ import {
 interface ExpenseModalProps {
   defaultDayId: string;
   initialExpense?: Expense;
+  defaultCategory?: ExpenseCategory;
+  defaultPeople?: string[];
+  defaultForAll?: boolean;
+  defaultPaid?: boolean;
+  defaultTitle?: string;
+  hideDaySelector?: boolean;
+  modalSubtitle?: string;
+  zIndexClass?: string;
   onClose: () => void;
   onSave: (data: Omit<Expense, 'id'>) => void;
   onDelete?: () => void;
@@ -26,6 +34,14 @@ interface ExpenseModalProps {
 export function ExpenseModal({
   defaultDayId,
   initialExpense,
+  defaultCategory,
+  defaultPeople,
+  defaultForAll,
+  defaultPaid,
+  defaultTitle,
+  hideDaySelector = false,
+  modalSubtitle,
+  zIndexClass = 'z-50',
   onClose,
   onSave,
   onDelete,
@@ -53,12 +69,15 @@ export function ExpenseModal({
 
   const initialAssigned = initialExpense
     ? resolveExpensePeople(initialExpense)
-    : { forAll: false, people: [] };
+    : {
+        forAll: defaultForAll ?? false,
+        people: defaultForAll ? [] : (defaultPeople ?? []),
+      };
 
   const [dayId, setDayId] = useState(initialExpense?.dayId ?? defaultDayId);
-  const [title, setTitle] = useState(initialExpense?.title ?? '');
+  const [title, setTitle] = useState(initialExpense?.title ?? defaultTitle ?? '');
   const [category, setCategory] = useState<ExpenseCategory>(
-    initialExpense?.category ?? 'repas'
+    initialExpense?.category ?? defaultCategory ?? 'repas'
   );
   const [amountGbp, setAmountGbp] = useState(
     initialExpense ? String(initialExpense.amountGbp) : ''
@@ -70,7 +89,7 @@ export function ExpenseModal({
   const [selectedPeople, setSelectedPeople] = useState<string[]>(
     initialAssigned.people
   );
-  const [paid, setPaid] = useState(initialExpense?.paid ?? false);
+  const [paid, setPaid] = useState(initialExpense?.paid ?? defaultPaid ?? false);
   const [note, setNote] = useState(initialExpense?.note ?? '');
 
   const individualTravelers = useMemo(
@@ -133,21 +152,28 @@ export function ExpenseModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="expense-modal-title"
-      className="fixed inset-0 z-[70] flex items-end justify-center bg-[#143B2B]/35 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+      className={`fixed inset-0 ${zIndexClass} flex items-end justify-center bg-[#143B2B]/35 p-0 backdrop-blur-xs sm:items-center sm:p-4`}
     >
       <div className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-[#ECE7DE] bg-[#FAF8F4] shadow-xl sm:rounded-3xl">
         <div className="flex shrink-0 items-center justify-between border-b border-[#ECE7DE] px-5 pt-4 pb-3">
-          <h2
-            id="expense-modal-title"
-            className="font-editorial text-[24px] font-normal text-[#143B2B]"
-          >
-            {initialExpense ? t.budget.editExpense : t.budget.newExpense}
-          </h2>
+          <div className="min-w-0">
+            <h2
+              id="expense-modal-title"
+              className="font-editorial text-[24px] font-normal leading-tight text-[#143B2B]"
+            >
+              {initialExpense ? t.budget.editExpense : t.budget.newExpense}
+            </h2>
+            {modalSubtitle && (
+              <p className="mt-0.5 truncate text-[11.5px] font-light text-[#5F7067]">
+                {modalSubtitle}
+              </p>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="flex h-8 w-8 items-center justify-center rounded-full border border-[#ECE7DE] bg-white text-[#143B2B]"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#ECE7DE] bg-white text-[#143B2B]"
           >
             <X className="h-4 w-4 stroke-[1.5]" />
           </button>
@@ -155,6 +181,7 @@ export function ExpenseModal({
 
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-5 py-4 text-[13px] font-light">
+          {!hideDaySelector && (
           <div>
             <label
               htmlFor="expense-day-input"
@@ -180,6 +207,7 @@ export function ExpenseModal({
               })}
             </select>
           </div>
+          )}
 
           <div>
             <label

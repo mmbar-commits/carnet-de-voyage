@@ -11,7 +11,10 @@ const CORS_HEADERS: Record<string, string> = {
 };
 
 interface FlightLookupRequest {
+  mode?: 'by_number' | 'by_route';
   flightNumber?: string;
+  fromCity?: string;
+  toCity?: string;
   date?: string; // YYYY-MM-DD
   language?: 'fr' | 'en';
 }
@@ -113,9 +116,126 @@ Deno.serve(async (req: Request) => {
     }
 
     const body = (await req.json()) as FlightLookupRequest;
-    const flightNumber = normalizeFlightNumber(body.flightNumber ?? '');
     const date = (body.date ?? '').trim();
     const lang = body.language === 'en' ? 'en' : 'fr';
+    const fromCity = (body.fromCity ?? '').trim();
+    const toCity = (body.toCity ?? '').trim();
+    const isRouteSearch =
+      body.mode === 'by_route' ||
+      (!body.flightNumber && Boolean(fromCity && toCity));
+
+    if (isRouteSearch) {
+      if (!fromCity || !toCity) {
+        return jsonResponse(
+          {
+            error:
+              lang === 'fr'
+                ? 'Indiquez une ville de départ et une ville d’arrivée.'
+                : 'Please provide both departure and arrival cities.',
+          },
+          400
+        );
+      }
+
+      const routePrompt =
+        lang === 'fr'
+          ? `Recherche les vols directs réguliers (et à défaut les principaux vols) entre "${fromCity}" et "${toCity}"${date ? ` le ${date}` : ''}.
+Réponds UNIQUEMENT avec un objet JSON valide (sans texte avant ni après, sans markdown) de la forme :
+{
+  "flights": [
+    {
+      "flightNumber": "Code vol exact sans espace (ex. AT800, BA2759, AF1597)",
+      "airline": "Compagnie aérienne",
+      "from": "Ville et code IATA départ (ex. Casablanca (CMN))",
+      "to": "Ville et code IATA arrivée (ex. Londres Heathrow (LHR))",
+      "departure": "Heure locale départ HH:MM",
+      "arrival": "Heure locale arrivée HH:MM",
+      "fromTerminal": "Terminal départ ou chaîne vide",
+      "toTerminal": "Terminal arrivée ou chaîne vide",
+      "gateNote": "Courte note pratique (ex. Vol direct · ~3h15) ou chaîne vide"
+    }
+  ]
+}
+Liste jusqu'à 8 vols réels maximum. Ne jamais inventer de numéros de vol fictifs.`
+          : `Search for real scheduled direct flights (or major flights if no direct) from "${fromCity}" to "${toCity}"${date ? ` on ${date}` : ''}.
+Respond ONLY with a valid JSON object (no surrounding text, no markdown):
+{
+  "flights": [
+    {
+      "flightNumber": "Exact flight code without spaces (e.g. AT800, BA2759, AF1597)",
+      "airline": "Airline name",
+      "from": "Departure city and IATA code (e.g. Casablanca (CMN))",
+      "to": "Arrival city and IATA code (e.g. London Heathrow (LHR))",
+      "departure": "Local departure time HH:MM",
+      "arrival": "Local arrival time HH:MM",
+      "fromTerminal": "Departure terminal or empty string",
+      "toTerminal": "Arrival terminal or empty string",
+      "gateNote": "Short practical note (e.g. Direct · ~3h15) or empty string"
+    }
+  ]
+}
+List up to 8 real flights maximum. Never invent fake flight numbers.`;
+
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+        geminiApiKey
+      )}`;
+      const geminiRes = await fetch(geminiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: routePrompt }] }],
+          tools: [{ google_search: {} }],
+          generationConfig: { temperature: 0.1 },
+        }),
+      });
+
+      if (!geminiRes.ok) {
+        const errText = await geminiRes.text();
+        return jsonResponse(
+          { error: `Gemini error (${geminiRes.status}): ${errText.slice(0, 180)}` },
+          502
+        );
+      }
+
+      const geminiJson = (await geminiRes.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const rawText =
+        geminiJson.candidates?.[0]?.content?.parts
+          ?.map((p) => p.text ?? '')
+          .join('\n') ?? '';
+
+      const parsed = extractJsonObject(rawText);
+      const rawList = Array.isArray(parsed?.flights) ? parsed.flights : [];
+      const seen = new Set<string>();
+      const flights: FlightLookupResult[] = [];
+
+      for (const item of rawList) {
+        if (!item || typeof item !== 'object') continue;
+        const rec = item as Record<string, unknown>;
+        const code = normalizeFlightNumber(String(rec.flightNumber ?? ''));
+        if (!code || code.length < 3 || code.length > 10 || seen.has(code)) {
+          continue;
+        }
+        seen.add(code);
+        flights.push({
+          flightNumber: code,
+          airline: String(rec.airline ?? '').trim(),
+          from: String(rec.from ?? fromCity).trim(),
+          to: String(rec.to ?? toCity).trim(),
+          departure: String(rec.departure ?? '').trim(),
+          arrival: String(rec.arrival ?? '').trim(),
+          fromTerminal: String(rec.fromTerminal ?? '').trim(),
+          toTerminal: String(rec.toTerminal ?? '').trim(),
+          gateNote: String(rec.gateNote ?? '').trim(),
+          statusUrl: buildTrackingUrl(code),
+        });
+      }
+
+      return jsonResponse({ flights }, 200);
+    }
+
+    const flightNumber = normalizeFlightNumber(body.flightNumber ?? '');
 
     if (!flightNumber || flightNumber.length < 3 || flightNumber.length > 10) {
       return jsonResponse(

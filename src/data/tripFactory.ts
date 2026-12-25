@@ -511,6 +511,7 @@ export interface CreateBlankTripInput {
   initialChecklist?: import('../types/trip').ChecklistItem[];
   initialSteps?: import('../types/trip').TripStep[];
   initialGroceries?: import('../types/trip').GroceryItem[];
+  initialFlights?: import('../types/trip').TripFlight[];
 }
 
 export function createBlankTripState(
@@ -649,6 +650,9 @@ export function createBlankTripState(
       : {}),
     paymentMethods: [...DEFAULT_CUSTOM_PAYMENT_METHODS],
     practicalNotes,
+    ...(input.initialFlights && input.initialFlights.length > 0
+      ? { flights: input.initialFlights }
+      : {}),
   };
 }
 

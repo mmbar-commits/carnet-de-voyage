@@ -1112,6 +1112,51 @@ export async function lookupFlightRemote(payload: {
   return f;
 }
 
+export async function searchFlightsByRouteRemote(payload: {
+  fromCity: string;
+  toCity: string;
+  date?: string;
+  language: 'fr' | 'en';
+}): Promise<FlightLookupData[]> {
+  const client = await getSupabaseClient();
+  if (!client) {
+    throw new Error(
+      payload.language === 'fr'
+        ? 'Supabase non configuré : impossible de rechercher les vols.'
+        : 'Supabase is not configured: unable to search flights.'
+    );
+  }
+
+  const { data, error } = await client.functions.invoke('flight-lookup', {
+    body: {
+      mode: 'by_route',
+      fromCity: payload.fromCity.trim(),
+      toCity: payload.toCity.trim(),
+      date: payload.date || undefined,
+      language: payload.language,
+    },
+  });
+
+  if (error) {
+    let message = error.message || 'Flight route search failed';
+    try {
+      const ctx = (error as { context?: Response }).context;
+      if (ctx && typeof ctx.json === 'function') {
+        const errBody = await ctx.json();
+        if (errBody && typeof errBody.error === 'string') {
+          message = errBody.error;
+        }
+      }
+    } catch {
+      // Keep default error message
+    }
+    throw new Error(message);
+  }
+
+  const flights = (data as { flights?: FlightLookupData[] } | null)?.flights;
+  return Array.isArray(flights) ? flights : [];
+}
+
 // ---------------------------------------------------------------------------
 // Built-in Gemini Travel Assistant (Supabase Edge Function: ai-assistant)
 // ---------------------------------------------------------------------------

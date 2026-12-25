@@ -249,6 +249,10 @@ interface TripContextValue {
   setStepBookingStatus: (stepId: string, status: BookingStatus) => void;
   addStep: (step: Omit<TripStep, 'id' | 'order'>) => void;
   updateStep: (stepId: string, patch: Partial<Omit<TripStep, 'id'>>) => void;
+  addStepExpense: (
+    stepId: string,
+    item: Omit<import('../types/trip').StepExpenseItem, 'id'>
+  ) => void;
   deleteStep: (stepId: string) => void;
   moveStepOrder: (stepId: string, direction: 'up' | 'down') => void;
   moveStepToDay: (stepId: string, targetDayId: string) => void;
@@ -1936,11 +1940,16 @@ export function TripProvider({ children }: { children: ReactNode }) {
               title: item.label.trim() ? `${newStep.title} — ${item.label.trim()}` : newStep.title,
               category: item.category ?? linkedCategory,
               amountGbp: item.amount,
-              paid: newStep.bookingStatus === 'reserve' || Boolean(newStep.done),
+              paid:
+                Boolean(newStep.done) ||
+                (typeof item.paid === 'boolean'
+                  ? item.paid
+                  : newStep.bookingStatus === 'reserve'),
+              paymentMethod: item.paymentMethod,
               person: !forAll && assignedPeople?.length === 1 ? assignedPeople[0] : undefined,
               people: !forAll && assignedPeople && assignedPeople.length > 0 ? assignedPeople : undefined,
               forAll: forAll || undefined,
-              note: newStep.costNote || 'Ajouté depuis le Planning',
+              note: item.note || newStep.costNote || 'Ajouté depuis le Planning',
               linkedStepId: newStepId,
               linkedStepExpenseId: item.id,
             });
@@ -2052,15 +2061,21 @@ export function TripProvider({ children }: { children: ReactNode }) {
                 : updatedStep.title,
               category: item.category ?? linkedCategory,
               amountGbp: item.amount,
-              paid: Boolean(updatedStep.done) || (old ? old.paid : updatedStep.bookingStatus === 'reserve'),
-              paymentMethod: old?.paymentMethod,
+              paid:
+                Boolean(updatedStep.done) ||
+                (typeof item.paid === 'boolean'
+                  ? item.paid
+                  : old
+                    ? old.paid
+                    : updatedStep.bookingStatus === 'reserve'),
+              paymentMethod: item.paymentMethod ?? old?.paymentMethod,
               person: !forAll && assignedPeople?.length === 1 ? assignedPeople[0] : undefined,
               people:
                 !forAll && assignedPeople && assignedPeople.length > 0
                   ? assignedPeople
                   : undefined,
               forAll: forAll || undefined,
-              note: updatedStep.costNote ?? old?.note ?? 'Lié au Planning',
+              note: item.note ?? updatedStep.costNote ?? old?.note ?? 'Lié au Planning',
               linkedStepId: stepId,
               linkedStepExpenseId: item.id,
             };
@@ -2139,6 +2154,52 @@ export function TripProvider({ children }: { children: ReactNode }) {
       });
     },
     [mutate, notifyTripChange]
+  );
+
+  const addStepExpense = useCallback(
+    (
+      stepId: string,
+      itemInput: Omit<import('../types/trip').StepExpenseItem, 'id'>
+    ) => {
+      const existing = bundleRef.current.state.steps.find((s) => s.id === stepId);
+      if (!existing) return;
+
+      const existingItems = existing.expenses ?? [];
+      const newItem: import('../types/trip').StepExpenseItem = {
+        ...itemInput,
+        id: generateId('sexp'),
+      };
+
+      let nextStepExpenses: import('../types/trip').StepExpenseItem[];
+      if (
+        existingItems.length === 0 &&
+        typeof existing.costGbp === 'number' &&
+        existing.costGbp > 0
+      ) {
+        const singleLinked = bundleRef.current.state.expenses.find(
+          (e) => e.linkedStepId === stepId && !e.linkedStepExpenseId
+        );
+        nextStepExpenses = [
+          {
+            id: generateId('sexp'),
+            label: existing.title,
+            amount: existing.costGbp,
+            category: singleLinked?.category,
+            paymentMethod: singleLinked?.paymentMethod,
+            paid: singleLinked?.paid,
+            note: singleLinked?.note,
+            people: singleLinked?.people,
+            forAll: singleLinked?.forAll,
+          },
+          newItem,
+        ];
+      } else {
+        nextStepExpenses = [...existingItems, newItem];
+      }
+
+      updateStep(stepId, { expenses: nextStepExpenses });
+    },
+    [updateStep]
   );
 
   const deleteStep = useCallback(
@@ -3755,6 +3816,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
       setStepBookingStatus,
       addStep,
       updateStep,
+      addStepExpense,
       deleteStep,
       moveStepOrder,
       moveStepToDay,
@@ -3861,6 +3923,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
       setStepBookingStatus,
       addStep,
       updateStep,
+      addStepExpense,
       deleteStep,
       moveStepOrder,
       moveStepToDay,

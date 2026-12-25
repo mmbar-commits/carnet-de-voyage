@@ -60,6 +60,9 @@ export interface StepExpenseItem {
   label: string;
   amount: number;
   category?: ExpenseCategory;
+  paymentMethod?: string;
+  paid?: boolean;
+  note?: string;
   people?: string[];
   forAll?: boolean;
 }

@@ -7,11 +7,16 @@ import {
   Pencil,
   Plane,
   Plus,
+  Search,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import { UI_TEXT } from '../i18n/translations';
-import { lookupFlightRemote } from '../store/sync';
+import {
+  lookupFlightRemote,
+  searchFlightsByRouteRemote,
+  type FlightLookupData,
+} from '../store/sync';
 import { useTrip } from '../store/TripContext';
 import type { FlightDirection, Language, TripFlight } from '../types/trip';
 
@@ -71,6 +76,79 @@ export function FlightsCard({ isOpen, onToggle }: FlightsCardProps) {
     kind: 'success' | 'error';
     text: string;
   } | null>(null);
+  const [showRouteSearch, setShowRouteSearch] = useState(false);
+  const [routeFromCity, setRouteFromCity] = useState('');
+  const [routeToCity, setRouteToCity] = useState(state.meta.destination || '');
+  const [routeSearching, setRouteSearching] = useState(false);
+  const [routeResults, setRouteResults] = useState<FlightLookupData[]>([]);
+
+  const applySelectedFlight = (result: FlightLookupData) => {
+    setFlightNumber(result.flightNumber);
+    if (result.airline) setAirline(result.airline);
+    if (result.from) setFrom(result.from);
+    if (result.to) setTo(result.to);
+    if (result.departure) setDeparture(result.departure);
+    if (result.arrival) setArrival(result.arrival);
+    if (result.fromTerminal) setFromTerminal(result.fromTerminal);
+    if (result.toTerminal) setToTerminal(result.toTerminal);
+    if (result.gateNote) setGateNote(result.gateNote);
+    if (result.statusUrl) setStatusUrl(result.statusUrl);
+    setShowRouteSearch(false);
+    setRouteResults([]);
+    setLookupFeedback({
+      kind: 'success',
+      text:
+        lang === 'fr'
+          ? `Vol ${result.flightNumber} sélectionné ! Vérifiez les horaires puis enregistrez.`
+          : `Flight ${result.flightNumber} selected! Verify times and save.`,
+    });
+  };
+
+  const handleRouteSearch = async () => {
+    if (!routeFromCity.trim() || !routeToCity.trim()) {
+      setLookupFeedback({
+        kind: 'error',
+        text:
+          lang === 'fr'
+            ? 'Indiquez la ville de départ et la ville d’arrivée.'
+            : 'Enter both departure and arrival cities.',
+      });
+      return;
+    }
+    setRouteSearching(true);
+    setLookupFeedback(null);
+    setRouteResults([]);
+    try {
+      const list = await searchFlightsByRouteRemote({
+        fromCity: routeFromCity.trim(),
+        toCity: routeToCity.trim(),
+        date: date || undefined,
+        language: lang,
+      });
+      setRouteResults(list);
+      if (list.length === 0) {
+        setLookupFeedback({
+          kind: 'error',
+          text:
+            lang === 'fr'
+              ? 'Aucun vol trouvé pour ce trajet. Vérifiez les noms de villes ou saisissez le numéro de vol.'
+              : 'No flights found for this route. Check city names or enter the flight number.',
+        });
+      }
+    } catch (err: unknown) {
+      setLookupFeedback({
+        kind: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : lang === 'fr'
+              ? 'Impossible de rechercher les vols.'
+              : 'Unable to search flights.',
+      });
+    } finally {
+      setRouteSearching(false);
+    }
+  };
 
   const resetForm = (nextDir: FlightDirection = 'outbound') => {
     setEditingId(null);
@@ -88,6 +166,14 @@ export function FlightsCard({ isOpen, onToggle }: FlightsCardProps) {
     setBaggageNote('');
     setStatusUrl('');
     setLookupFeedback(null);
+    setRouteResults([]);
+    if (nextDir === 'inbound') {
+      setRouteFromCity(state.meta.destination || '');
+      setRouteToCity('');
+    } else {
+      setRouteFromCity('');
+      setRouteToCity(state.meta.destination || '');
+    }
   };
 
   const openAddForm = () => {
@@ -377,6 +463,120 @@ export function FlightsCard({ isOpen, onToggle }: FlightsCardProps) {
                     {getDirectionLabel(dir, lang)}
                   </button>
                 ))}
+              </div>
+
+              {/* Search flights by departure & arrival cities */}
+              <div className="rounded-xl border border-[#ECE7DE] bg-white p-2.5">
+                <button
+                  type="button"
+                  id="flight-route-search-toggle"
+                  onClick={() => setShowRouteSearch((v) => !v)}
+                  className="flex w-full items-center justify-between gap-2 text-left text-[12px] font-medium text-[#143B2B]"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Search className="h-3.5 w-3.5 stroke-[1.7] text-[#B39258]" />
+                    <span>
+                      {lang === 'fr'
+                        ? 'Rechercher un vol par villes (départ → arrivée)'
+                        : 'Search flights by cities (origin → destination)'}
+                    </span>
+                  </span>
+                  {showRouteSearch ? (
+                    <ChevronUp className="h-3.5 w-3.5 text-[#B39258]" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5 text-[#B39258]" />
+                  )}
+                </button>
+
+                {showRouteSearch && (
+                  <div className="mt-2.5 space-y-2 border-t border-[#F2EDE4] pt-2.5">
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={routeFromCity}
+                        onChange={(e) => setRouteFromCity(e.target.value)}
+                        placeholder={
+                          lang === 'fr' ? 'Départ (ex. Casablanca)' : 'From (e.g. Casablanca)'
+                        }
+                        className="rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-2.5 py-2 text-[12px] text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={routeToCity}
+                        onChange={(e) => setRouteToCity(e.target.value)}
+                        placeholder={
+                          lang === 'fr' ? 'Arrivée (ex. Londres)' : 'To (e.g. London)'
+                        }
+                        className="rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-2.5 py-2 text-[12px] text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      id="flight-route-search-btn"
+                      disabled={
+                        routeSearching ||
+                        !routeFromCity.trim() ||
+                        !routeToCity.trim()
+                      }
+                      onClick={() => void handleRouteSearch()}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#143B2B] py-2 text-[12px] font-medium text-[#FAF8F4] transition disabled:opacity-50"
+                    >
+                      {routeSearching ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Search className="h-3.5 w-3.5 stroke-[1.7] text-[#D7BD8A]" />
+                      )}
+                      <span>
+                        {routeSearching
+                          ? lang === 'fr'
+                            ? 'Recherche des vols…'
+                            : 'Searching flights…'
+                          : lang === 'fr'
+                            ? 'Lister les vols existants'
+                            : 'List scheduled flights'}
+                      </span>
+                    </button>
+
+                    {routeResults.length > 0 && (
+                      <div className="max-h-52 space-y-1.5 overflow-y-auto pt-1">
+                        {routeResults.map((item) => (
+                          <button
+                            key={item.flightNumber}
+                            type="button"
+                            onClick={() => applySelectedFlight(item)}
+                            className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2 text-left transition hover:border-[#B39258] hover:bg-white"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-[12px] font-semibold text-[#143B2B]">
+                                  {item.flightNumber}
+                                </span>
+                                {item.airline && (
+                                  <span className="truncate text-[11px] font-light text-[#5F7067]">
+                                    · {item.airline}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="truncate text-[11px] font-light text-[#5F7067]">
+                                {item.from} → {item.to}
+                              </p>
+                            </div>
+                            <div className="shrink-0 text-right tabular-nums">
+                              {(item.departure || item.arrival) && (
+                                <p className="text-[11.5px] font-medium text-[#143B2B]">
+                                  {item.departure || '—'} → {item.arrival || '—'}
+                                </p>
+                              )}
+                              <span className="text-[10px] font-medium text-[#8F7038]">
+                                {lang === 'fr' ? 'Choisir' : 'Select'}
+                              </span>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-2">

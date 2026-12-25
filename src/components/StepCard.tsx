@@ -10,6 +10,7 @@ import {
   Pencil,
   Plus,
   TrainFront,
+  Trash2,
   Users,
   UtensilsCrossed,
 } from 'lucide-react';
@@ -27,7 +28,9 @@ import {
 import { useTrip } from '../store/TripContext';
 import type {
   BookingStatus,
+  Expense,
   ExpenseCategory,
+  StepExpenseItem,
   TransportMode,
   TripStep,
 } from '../types/trip';
@@ -92,11 +95,22 @@ export function StepCard({
   onMoveDown,
   onMoveToDay,
 }: StepCardProps) {
-  const { lang, days, state, canEdit, addStepExpense } = useTrip();
+  const {
+    lang,
+    days,
+    state,
+    canEdit,
+    addStepExpense,
+    updateStepExpense,
+    deleteStepExpense,
+  } = useTrip();
   const t = UI_TEXT[lang];
   const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
   const [expanded, setExpanded] = useState(false);
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
+  const [editingStepExpense, setEditingStepExpense] = useState<
+    StepExpenseItem | undefined
+  >(undefined);
   const mapsUrl = buildMapsUrl(
     step,
     state.meta.destination,
@@ -470,17 +484,65 @@ export function StepCard({
                           </span>
                         )}
                       </div>
-                      <span className="shrink-0 font-normal tabular-nums text-[#143B2B]">
-                        {formatCurrencyAmount(
-                          item.amount,
-                          state.currencies.tripCurrency,
-                          locale
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <span className="font-normal tabular-nums text-[#143B2B]">
+                          {formatCurrencyAmount(
+                            item.amount,
+                            state.currencies.tripCurrency,
+                            locale
+                          )}
+                        </span>
+                        {canEdit && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingStepExpense(item);
+                                setExpenseModalOpen(true);
+                              }}
+                              aria-label={
+                                lang === 'fr'
+                                  ? 'Modifier la dépense'
+                                  : 'Edit expense'
+                              }
+                              className="flex h-6 w-6 items-center justify-center rounded-md border border-[#ECE7DE] bg-[#FAF8F4] text-[#143B2B] hover:border-[#B39258]"
+                            >
+                              <Pencil className="h-3 w-3 stroke-[1.5]" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteStepExpense(step.id, item.id)}
+                              aria-label={
+                                lang === 'fr'
+                                  ? 'Supprimer la dépense'
+                                  : 'Delete expense'
+                              }
+                              className="flex h-6 w-6 items-center justify-center rounded-md border border-[#7C2D36]/20 bg-[#FCF5F5] text-[#7C2D36]"
+                            >
+                              <Trash2 className="h-3 w-3 stroke-[1.5]" />
+                            </button>
+                          </>
                         )}
-                      </span>
+                      </div>
                     </div>
                   );
                 })}
               </div>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingStepExpense(undefined);
+                    setExpenseModalOpen(true);
+                  }}
+                  className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#B39258]/60 bg-[#FAF8F4] py-1.5 text-[11.5px] font-medium text-[#143B2B] transition hover:border-[#143B2B]"
+                >
+                  <Plus className="h-3.5 w-3.5 stroke-[1.8] text-[#B39258]" />
+                  <span>
+                    {lang === 'fr' ? 'Ajouter une dépense' : 'Add an expense'}
+                  </span>
+                </button>
+              )}
             </div>
           )}
 
@@ -544,36 +606,74 @@ export function StepCard({
         </div>
       )}
 
-      {expenseModalOpen && (
-        <ExpenseModal
-          defaultDayId={step.dayId}
-          defaultCategory={
-            (isTransport
-              ? 'transports'
-              : isMeal
-                ? 'repas'
-                : 'activites') as ExpenseCategory
-          }
-          defaultForAll={!(step.participants && step.participants.length > 0)}
-          defaultPeople={step.participants}
-          defaultPaid={Boolean(step.done) || step.bookingStatus === 'reserve'}
-          hideDaySelector
-          modalSubtitle={step.title}
-          onClose={() => setExpenseModalOpen(false)}
-          onSave={(expData) => {
-            addStepExpense(step.id, {
-              label: expData.title,
-              amount: expData.amountGbp,
-              category: expData.category,
-              paymentMethod: expData.paymentMethod,
-              paid: expData.paid,
-              note: expData.note,
-              forAll: expData.forAll,
-              people: expData.people,
-            });
-          }}
-        />
-      )}
+      {expenseModalOpen && (() => {
+        const defaultCat = (
+          isTransport ? 'transports' : isMeal ? 'repas' : 'activites'
+        ) as ExpenseCategory;
+        const initialExp: Expense | undefined = editingStepExpense
+          ? {
+              id: editingStepExpense.id,
+              dayId: step.dayId,
+              title: editingStepExpense.label,
+              category: editingStepExpense.category ?? defaultCat,
+              amountGbp: editingStepExpense.amount,
+              paid:
+                editingStepExpense.paid ??
+                (Boolean(step.done) || step.bookingStatus === 'reserve'),
+              paymentMethod: editingStepExpense.paymentMethod,
+              forAll: editingStepExpense.forAll,
+              people: editingStepExpense.people,
+              person:
+                !editingStepExpense.forAll &&
+                editingStepExpense.people &&
+                editingStepExpense.people.length === 1
+                  ? editingStepExpense.people[0]
+                  : undefined,
+              note: editingStepExpense.note,
+              linkedStepId: step.id,
+              linkedStepExpenseId: editingStepExpense.id,
+            }
+          : undefined;
+
+        return (
+          <ExpenseModal
+            defaultDayId={step.dayId}
+            initialExpense={initialExp}
+            defaultCategory={defaultCat}
+            defaultForAll={!(step.participants && step.participants.length > 0)}
+            defaultPeople={step.participants}
+            defaultPaid={Boolean(step.done) || step.bookingStatus === 'reserve'}
+            hideDaySelector
+            modalSubtitle={step.title}
+            onClose={() => {
+              setExpenseModalOpen(false);
+              setEditingStepExpense(undefined);
+            }}
+            onDelete={
+              editingStepExpense
+                ? () => deleteStepExpense(step.id, editingStepExpense.id)
+                : undefined
+            }
+            onSave={(expData) => {
+              const payload = {
+                label: expData.title,
+                amount: expData.amountGbp,
+                category: expData.category,
+                paymentMethod: expData.paymentMethod,
+                paid: expData.paid,
+                note: expData.note,
+                forAll: expData.forAll,
+                people: expData.people,
+              };
+              if (editingStepExpense) {
+                updateStepExpense(step.id, editingStepExpense.id, payload);
+              } else {
+                addStepExpense(step.id, payload);
+              }
+            }}
+          />
+        );
+      })()}
     </article>
   );
 }

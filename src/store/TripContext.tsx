@@ -253,6 +253,12 @@ interface TripContextValue {
     stepId: string,
     item: Omit<import('../types/trip').StepExpenseItem, 'id'>
   ) => void;
+  updateStepExpense: (
+    stepId: string,
+    itemId: string,
+    item: Omit<import('../types/trip').StepExpenseItem, 'id'>
+  ) => void;
+  deleteStepExpense: (stepId: string, itemId: string) => void;
   deleteStep: (stepId: string) => void;
   moveStepOrder: (stepId: string, direction: 'up' | 'down') => void;
   moveStepToDay: (stepId: string, targetDayId: string) => void;
@@ -2202,6 +2208,38 @@ export function TripProvider({ children }: { children: ReactNode }) {
     [updateStep]
   );
 
+  const updateStepExpense = useCallback(
+    (
+      stepId: string,
+      itemId: string,
+      itemInput: Omit<import('../types/trip').StepExpenseItem, 'id'>
+    ) => {
+      const existing = bundleRef.current.state.steps.find((s) => s.id === stepId);
+      if (!existing) return;
+      const existingItems = existing.expenses ?? [];
+      const nextStepExpenses = existingItems.map((it) =>
+        it.id === itemId ? { ...itemInput, id: itemId } : it
+      );
+      updateStep(stepId, { expenses: nextStepExpenses });
+    },
+    [updateStep]
+  );
+
+  const deleteStepExpense = useCallback(
+    (stepId: string, itemId: string) => {
+      const existing = bundleRef.current.state.steps.find((s) => s.id === stepId);
+      if (!existing) return;
+      const existingItems = existing.expenses ?? [];
+      const nextStepExpenses = existingItems.filter((it) => it.id !== itemId);
+      if (nextStepExpenses.length === 0) {
+        updateStep(stepId, { expenses: undefined, costGbp: undefined });
+      } else {
+        updateStep(stepId, { expenses: nextStepExpenses });
+      }
+    },
+    [updateStep]
+  );
+
   const deleteStep = useCallback(
     (stepId: string) => {
       const existing = bundleRef.current.state.steps.find((s) => s.id === stepId);
@@ -3817,6 +3855,8 @@ export function TripProvider({ children }: { children: ReactNode }) {
       addStep,
       updateStep,
       addStepExpense,
+      updateStepExpense,
+      deleteStepExpense,
       deleteStep,
       moveStepOrder,
       moveStepToDay,
@@ -3924,6 +3964,8 @@ export function TripProvider({ children }: { children: ReactNode }) {
       addStep,
       updateStep,
       addStepExpense,
+      updateStepExpense,
+      deleteStepExpense,
       deleteStep,
       moveStepOrder,
       moveStepToDay,

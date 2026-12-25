@@ -1,11 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Pencil, Plus, Trash2, X } from 'lucide-react';
-import {
-  formatCurrencyAmount,
-  getApproxRate,
-  getCurrencyChipLabel,
-} from '../data/currencies';
+import { Trash2, X } from 'lucide-react';
+import { formatCurrencyAmount } from '../data/currencies';
 import {
   getTransportModeLabel,
   isValidTransportMode,
@@ -13,26 +9,18 @@ import {
 } from '../data/transports';
 import {
   getBookingLabel,
-  getCategoryLabel,
   getDayLabel,
   UI_TEXT,
 } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
 import type {
   BookingStatus,
-  Expense,
-  ExpenseCategory,
-  StepExpenseItem,
   StepKind,
   TransportMode,
   TripStep,
 } from '../types/trip';
 import { useModalBackHandler } from '../utils/backNavigation';
-import {
-  formatExpensePeopleLabel,
-  getIndividualTravelers,
-} from '../utils/expensePeople';
-import { ExpenseModal } from './ExpenseModal';
+import { getIndividualTravelers } from '../utils/expensePeople';
 import { TransportModeIcon } from './TransportModeIcon';
 
 interface StepModalProps {
@@ -50,12 +38,6 @@ const BOOKING_OPTIONS: BookingStatus[] = [
   'entree_libre',
 ];
 
-function defaultCategoryForKind(kind?: StepKind): ExpenseCategory {
-  if (kind === 'transport') return 'transports';
-  if (kind === 'repas') return 'repas';
-  return 'activites';
-}
-
 export function StepModal({
   defaultDayId,
   initialStep,
@@ -67,16 +49,7 @@ export function StepModal({
   const { days, state, lang } = useTrip();
   const t = UI_TEXT[lang];
   const tm = t.stepModal;
-  const { tripCurrency, homeCurrency } = state.currencies;
-  const sameCurrency = tripCurrency === homeCurrency;
-  const homePerTrip = sameCurrency
-    ? 1
-    : state.rates.madPerGbp > 0
-      ? state.rates.madPerGbp
-      : getApproxRate(tripCurrency, homeCurrency);
-  const tripCurrencyChip = getCurrencyChipLabel(tripCurrency);
-  const toTripAmount = (amount: number, currency: 'trip' | 'home') =>
-    !sameCurrency && currency === 'home' ? amount / homePerTrip : amount;
+  const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
 
   const [dayId, setDayId] = useState(initialStep?.dayId ?? defaultDayId);
   const [kind, setKind] = useState<StepKind>(initialStep?.kind ?? 'activite');
@@ -94,45 +67,13 @@ export function StepModal({
   const [bookingStatus, setBookingStatus] = useState<BookingStatus>(
     initialStep?.bookingStatus ?? 'entree_libre'
   );
-  const [costGbp, setCostGbp] = useState(
-    typeof initialStep?.costGbp === 'number' ? String(initialStep.costGbp) : ''
-  );
-  const [costInputCurrency, setCostInputCurrency] = useState<'trip' | 'home'>('trip');
-  const [costNote, setCostNote] = useState(initialStep?.costNote ?? '');
   const [allParticipants, setAllParticipants] = useState<boolean>(
     () => !(initialStep?.participants && initialStep.participants.length > 0)
   );
   const [participants, setParticipants] = useState<string[]>(() =>
     initialStep?.participants ? [...initialStep.participants] : []
   );
-  const [stepExpenses, setStepExpenses] = useState<StepExpenseItem[]>(() =>
-    (initialStep?.expenses ?? []).map((item) => {
-      const linked = initialStep
-        ? state.expenses.find(
-            (e) =>
-              e.linkedStepId === initialStep.id &&
-              e.linkedStepExpenseId === item.id
-          )
-        : undefined;
-      return {
-        ...item,
-        category:
-          item.category ??
-          linked?.category ??
-          defaultCategoryForKind(initialStep?.kind),
-        paymentMethod: item.paymentMethod ?? linked?.paymentMethod,
-        paid: item.paid ?? linked?.paid,
-        note: item.note ?? linked?.note,
-      };
-    })
-  );
-  const [expensePopup, setExpensePopup] = useState<
-    | { mode: 'add' }
-    | { mode: 'edit'; item: StepExpenseItem }
-    | null
-  >(null);
 
-  const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
   const individualTravelers = useMemo(
     () => getIndividualTravelers(state.people),
     [state.people]
@@ -165,91 +106,6 @@ export function StepModal({
     });
   };
 
-  const itemizedTotal = useMemo(() => {
-    let sum = 0;
-    for (const row of stepExpenses) {
-      if (typeof row.amount === 'number' && Number.isFinite(row.amount) && row.amount > 0) {
-        sum += row.amount;
-      }
-    }
-    return Math.round(sum * 100) / 100;
-  }, [stepExpenses]);
-
-  const parsedSingleCost = Number(costGbp.replace(',', '.'));
-  const singleCostPreview =
-    !sameCurrency &&
-    stepExpenses.length === 0 &&
-    costGbp.trim() !== '' &&
-    Number.isFinite(parsedSingleCost) &&
-    parsedSingleCost > 0
-      ? costInputCurrency === 'home'
-        ? formatCurrencyAmount(parsedSingleCost / homePerTrip, tripCurrency, locale)
-        : formatCurrencyAmount(parsedSingleCost * homePerTrip, homeCurrency, locale)
-      : null;
-
-  const makeDraftExpenseId = () =>
-    `sexp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-
-  const handleSavePopupExpense = (expData: Omit<Expense, 'id'>) => {
-    if (!expensePopup) return;
-    const nextItem: StepExpenseItem = {
-      id:
-        expensePopup.mode === 'edit'
-          ? expensePopup.item.id
-          : makeDraftExpenseId(),
-      label: expData.title,
-      amount: expData.amountGbp,
-      category: expData.category,
-      paymentMethod: expData.paymentMethod,
-      paid: expData.paid,
-      note: expData.note,
-      forAll: expData.forAll,
-      people: expData.people,
-    };
-
-    if (expensePopup.mode === 'edit') {
-      setStepExpenses((prev) =>
-        prev.map((r) => (r.id === nextItem.id ? nextItem : r))
-      );
-    } else {
-      setStepExpenses((prev) => {
-        if (prev.length === 0) {
-          const existingSingle = Number(costGbp.replace(',', '.'));
-          if (
-            costGbp.trim() !== '' &&
-            Number.isFinite(existingSingle) &&
-            existingSingle > 0
-          ) {
-            const convertedSingle = toTripAmount(
-              existingSingle,
-              costInputCurrency
-            );
-            return [
-              {
-                id: makeDraftExpenseId(),
-                label: title.trim() || (lang === 'fr' ? 'Coût initial' : 'Initial cost'),
-                amount: Math.round(convertedSingle * 100) / 100,
-                category: defaultCategoryForKind(kind),
-                forAll: allParticipants || participants.length === 0 ? true : undefined,
-                people:
-                  !allParticipants && participants.length > 0
-                    ? [...participants]
-                    : undefined,
-              },
-              nextItem,
-            ];
-          }
-        }
-        return [...prev, nextItem];
-      });
-    }
-    setExpensePopup(null);
-  };
-
-  const handleRemoveStepExpense = (rowId: string) => {
-    setStepExpenses((prev) => prev.filter((r) => r.id !== rowId));
-  };
-
   const isTransport = kind === 'transport';
 
   const handleKindChange = (nextKind: StepKind) => {
@@ -262,31 +118,9 @@ export function StepModal({
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    const parsedCost =
-      costGbp.trim() === '' ? undefined : Number(costGbp.replace(',', '.'));
     const defaultDesc = isTransport
       ? tm.defaultTransportDescription
       : tm.defaultDescription;
-
-    const cleanExpenses: StepExpenseItem[] = stepExpenses
-      .filter(
-        (row) =>
-          typeof row.amount === 'number' &&
-          Number.isFinite(row.amount) &&
-          row.amount > 0
-      )
-      .map((row) => ({
-        ...row,
-        label: row.label.trim(),
-        amount: Math.round(row.amount * 100) / 100,
-      }));
-
-    const finalCost =
-      cleanExpenses.length > 0
-        ? Math.round(cleanExpenses.reduce((sum, item) => sum + item.amount, 0) * 100) / 100
-        : typeof parsedCost === 'number' && !Number.isNaN(parsedCost)
-          ? Math.round(Math.max(0, toTripAmount(parsedCost, costInputCurrency)) * 100) / 100
-          : undefined;
 
     onSave({
       dayId,
@@ -304,9 +138,9 @@ export function StepModal({
       adamNote: initialStep?.adamNote ?? '',
       bookingStatus,
       done: initialStep?.done ?? false,
-      costGbp: finalCost,
-      expenses: cleanExpenses.length > 0 ? cleanExpenses : undefined,
-      costNote: costNote.trim() || undefined,
+      costGbp: initialStep?.costGbp,
+      expenses: initialStep?.expenses,
+      costNote: initialStep?.costNote,
       isTowerHamletsBenefit: initialStep?.isTowerHamletsBenefit,
       fullPriceGbp: initialStep?.fullPriceGbp,
       tags: initialStep?.tags,
@@ -586,266 +420,51 @@ export function StepModal({
             </div>
           )}
 
-          <div className="grid grid-cols-2 items-start gap-2.5">
-            <div>
-              <div className="mb-1 flex h-6 items-center">
-                <label
-                  htmlFor="step-booking-select"
-                  className="block truncate text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]"
-                >
-                  {tm.bookingStatusLabel}
-                </label>
-              </div>
-              <select
-                id="step-booking-select"
-                value={bookingStatus}
-                onChange={(e) =>
-                  setBookingStatus(e.target.value as BookingStatus)
-                }
-                className="h-[38px] w-full rounded-xl border border-[#E7E2D8] bg-white px-3 text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
-              >
-                {BOOKING_OPTIONS.map((status) => (
-                  <option key={status} value={status}>
-                    {getBookingLabel(status, lang)}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <div className="mb-1 flex h-6 items-center justify-between gap-1.5">
-                <label
-                  htmlFor="step-cost-input"
-                  className="block truncate text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]"
-                >
-                  {stepExpenses.length > 0
-                    ? lang === 'fr'
-                      ? `Total auto (${tripCurrencyChip})`
-                      : `Auto total (${tripCurrencyChip})`
-                    : sameCurrency
-                      ? `${tm.costLabel} (${tripCurrencyChip})`
-                      : tm.costLabel}
-                </label>
-                {stepExpenses.length === 0 && !sameCurrency && (
-                  <div className="inline-flex shrink-0 rounded-md border border-[#E7E2D8] bg-white p-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setCostInputCurrency('trip')}
-                      className={`rounded px-1.5 py-0.5 text-[10px] leading-none transition ${
-                        costInputCurrency === 'trip'
-                          ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
-                          : 'font-light text-[#5F7067]'
-                      }`}
-                    >
-                      {tripCurrency}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCostInputCurrency('home')}
-                      className={`rounded px-1.5 py-0.5 text-[10px] leading-none transition ${
-                        costInputCurrency === 'home'
-                          ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
-                          : 'font-light text-[#5F7067]'
-                      }`}
-                    >
-                      {homeCurrency}
-                    </button>
-                  </div>
-                )}
-              </div>
-              {stepExpenses.length > 0 ? (
-                <div className="flex h-[38px] items-center justify-between rounded-xl border border-[#DFD8C9] bg-[#F5F1E8] px-3 font-medium tabular-nums text-[#143B2B]">
-                  <span>
-                    {formatCurrencyAmount(
-                      itemizedTotal,
+          <div>
+            <label
+              htmlFor="step-booking-select"
+              className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]"
+            >
+              {tm.bookingStatusLabel}
+            </label>
+            <select
+              id="step-booking-select"
+              value={bookingStatus}
+              onChange={(e) =>
+                setBookingStatus(e.target.value as BookingStatus)
+              }
+              className="h-[38px] w-full rounded-xl border border-[#E7E2D8] bg-white px-3 text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
+            >
+              {BOOKING_OPTIONS.map((status) => (
+                <option key={status} value={status}>
+                  {getBookingLabel(status, lang)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {initialStep &&
+            ((initialStep.expenses && initialStep.expenses.length > 0) ||
+              (typeof initialStep.costGbp === 'number' &&
+                initialStep.costGbp > 0)) && (
+              <p className="rounded-xl bg-[#F4F0E8] px-3 py-2 text-[11.5px] font-light text-[#5F7067]">
+                {lang === 'fr'
+                  ? `Les dépenses associées (${
+                      initialStep.expenses?.length ?? 1
+                    } · ${formatCurrencyAmount(
+                      initialStep.costGbp ?? 0,
                       state.currencies.tripCurrency,
                       locale
-                    )}
-                  </span>
-                  <span className="text-[11px] font-light text-[#5F7067]">
-                    {stepExpenses.length}{' '}
-                    {lang === 'fr' ? 'dép.' : 'exp.'}
-                  </span>
-                </div>
-              ) : (
-                <>
-                  <input
-                    id="step-cost-input"
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="any"
-                    value={costGbp}
-                    onChange={(e) => setCostGbp(e.target.value)}
-                    placeholder="0"
-                    className="h-[38px] w-full rounded-xl border border-[#E7E2D8] bg-white px-3 text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
-                  />
-                  {singleCostPreview && (
-                    <p className="mt-1 text-[10.5px] font-light tabular-nums text-[#5F7067]">
-                      ≈ {singleCostPreview}
-                    </p>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Itemized expenses inside step (dedicated popup) */}
-          <div className="space-y-2.5 rounded-2xl border border-[#E7E2D8] bg-white p-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]">
-                  {lang === 'fr' ? 'Dépenses de l’étape' : 'Step expenses'}
-                </p>
-                <p className="text-[11px] font-light text-[#5F7067]">
-                  {lang === 'fr'
-                    ? 'Ajoutez une ou plusieurs dépenses avec moyen de paiement.'
-                    : 'Add one or more expenses with payment method.'}
-                </p>
-              </div>
-              <button
-                type="button"
-                id="add-step-expense-btn"
-                onClick={() => setExpensePopup({ mode: 'add' })}
-                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#143B2B]/25 bg-[#143B2B] px-3 py-1.5 text-[11.5px] font-medium text-[#FAF8F4] transition hover:bg-[#1E543E]"
-              >
-                <Plus className="h-3.5 w-3.5 stroke-[1.8] text-[#D7BD8A]" />
-                <span>
-                  {lang === 'fr' ? 'Ajouter une dépense' : 'Add expense'}
-                </span>
-              </button>
-            </div>
-
-            {stepExpenses.length > 0 && (
-              <ul className="divide-y divide-[#F2EDE4] rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3">
-                {stepExpenses.map((row, idx) => {
-                  const who = formatExpensePeopleLabel(row, lang);
-                  return (
-                    <li
-                      key={row.id}
-                      className="flex items-center justify-between gap-2 py-2.5"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[12.5px] font-medium text-[#143B2B]">
-                          {row.label ||
-                            `${lang === 'fr' ? 'Dépense' : 'Expense'} ${idx + 1}`}
-                        </p>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                          {row.category && (
-                            <span className="rounded-full bg-[#EEF5F1] px-2 py-0.5 text-[10px] font-normal text-[#143B2B]">
-                              {getCategoryLabel(row.category, lang)}
-                            </span>
-                          )}
-                          {row.paymentMethod && (
-                            <span className="rounded-full bg-[#F8F3E9] px-2 py-0.5 text-[10px] font-normal text-[#83662F]">
-                              {row.paymentMethod}
-                            </span>
-                          )}
-                          {who && (
-                            <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-light text-[#5F7067]">
-                              {who}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <span className="text-[12.5px] font-medium tabular-nums text-[#143B2B]">
-                          {formatCurrencyAmount(
-                            row.amount,
-                            state.currencies.tripCurrency,
-                            locale
-                          )}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setExpensePopup({ mode: 'edit', item: row })
-                          }
-                          aria-label={t.edit}
-                          className="flex h-7 w-7 items-center justify-center rounded-lg text-[#5F7067] hover:bg-white hover:text-[#143B2B]"
-                        >
-                          <Pencil className="h-3.5 w-3.5 stroke-[1.5]" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveStepExpense(row.id)}
-                          aria-label={t.delete}
-                          className="flex h-7 w-7 items-center justify-center rounded-lg text-[#5F7067] hover:bg-[#FDF3F4] hover:text-[#7C2D36]"
-                        >
-                          <Trash2 className="h-3.5 w-3.5 stroke-[1.5]" />
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
+                    )}) se gèrent directement depuis la carte d’étape.`
+                  : `Linked expenses (${
+                      initialStep.expenses?.length ?? 1
+                    } · ${formatCurrencyAmount(
+                      initialStep.costGbp ?? 0,
+                      state.currencies.tripCurrency,
+                      locale
+                    )}) are managed directly on the step card.`}
+              </p>
             )}
-          </div>
-
-          {expensePopup && (
-            <ExpenseModal
-              defaultDayId={dayId}
-              initialExpense={
-                expensePopup.mode === 'edit'
-                  ? {
-                      id: expensePopup.item.id,
-                      dayId,
-                      title: expensePopup.item.label,
-                      category:
-                        expensePopup.item.category ??
-                        defaultCategoryForKind(kind),
-                      amountGbp: expensePopup.item.amount,
-                      paid:
-                        expensePopup.item.paid ??
-                        (Boolean(initialStep?.done) ||
-                          bookingStatus === 'reserve'),
-                      paymentMethod: expensePopup.item.paymentMethod,
-                      forAll: expensePopup.item.forAll,
-                      people: expensePopup.item.people,
-                      note: expensePopup.item.note,
-                    }
-                  : undefined
-              }
-              defaultCategory={defaultCategoryForKind(kind)}
-              defaultForAll={allParticipants || participants.length === 0}
-              defaultPeople={allParticipants ? [] : participants}
-              defaultPaid={
-                Boolean(initialStep?.done) || bookingStatus === 'reserve'
-              }
-              hideDaySelector
-              modalSubtitle={
-                title.trim() ||
-                (lang === 'fr' ? 'Nouvelle étape' : 'New step')
-              }
-              zIndexClass="z-[80]"
-              onClose={() => setExpensePopup(null)}
-              onSave={handleSavePopupExpense}
-              onDelete={
-                expensePopup.mode === 'edit'
-                  ? () => {
-                      handleRemoveStepExpense(expensePopup.item.id);
-                      setExpensePopup(null);
-                    }
-                  : undefined
-              }
-            />
-          )}
-
-          <div>
-            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]">
-              {tm.costNoteLabel}
-            </label>
-            <input
-              type="text"
-              value={costNote}
-              onChange={(e) => setCostNote(e.target.value)}
-              placeholder={
-                isTransport
-                  ? tm.transportCostNotePlaceholder
-                  : tm.costNotePlaceholder
-              }
-              className="w-full rounded-xl border border-[#E7E2D8] bg-white px-3 py-2 text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
-            />
-          </div>
           </div>
 
           <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#E7E2D8] bg-[#FAF8F4] px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">

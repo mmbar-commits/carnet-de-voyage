@@ -19,10 +19,12 @@ import {
 } from '../utils/tripDay';
 import {
   buildMonogram,
+  buildTripDays,
   buildTripSummary,
   createBlankTripState,
   createSkeletonTripState,
   DEFAULT_LONDON_TRIP_ID,
+  formatTripSubtitle,
   generateTripCode,
   type CreateBlankTripInput,
 } from '../data/tripFactory';
@@ -83,6 +85,7 @@ import {
   deleteTripRemote,
   fetchMyTripsCatalog,
   generateAiJournalRemote,
+  generateTripSetupRemote,
   getCurrentAuthUser,
   inviteOrUpdateMember,
   isSupabaseConfigured,
@@ -195,6 +198,11 @@ interface TripContextValue {
     input: CreateBlankTripInput
   ) => Promise<{ ok: boolean; tripId?: string; error?: string }>;
   updateTripMeta: (patch: Partial<TripMeta>) => void;
+  updateTripDates: (
+    startDate: string,
+    endDate: string,
+    options?: { regeneratePlanning?: boolean }
+  ) => Promise<{ ok: boolean; error?: string }>;
 
   lang: Language;
   langPref: LanguagePreference;
@@ -1685,6 +1693,233 @@ export function TripProvider({ children }: { children: ReactNode }) {
       });
     },
     [mutate, notifyTripChange]
+  );
+
+  const updateTripDates = useCallback(
+    async (
+      nextStartDate: string,
+      nextEndDate: string,
+      options?: { regeneratePlanning?: boolean }
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const start = nextStartDate.trim();
+      const end = nextEndDate.trim();
+      if (!start || !end || start > end) {
+        return {
+          ok: false,
+          error:
+            lang === 'fr'
+              ? 'La date de fin doit être postérieure ou égale à la date de début.'
+              : 'End date must be on or after start date.',
+        };
+      }
+
+      const current = bundleRef.current.state;
+      const existingDaysById = new Map(current.days.map((d) => [d.id, d]));
+      const fallbackNeighborhood =
+        current.days[0]?.neighborhood || current.meta.destination;
+      const rawNewDays = buildTripDays(start, end, fallbackNeighborhood);
+      if (rawNewDays.length === 0) {
+        return {
+          ok: false,
+          error:
+            lang === 'fr'
+              ? 'Plage de dates invalide.'
+              : 'Invalid date range.',
+        };
+      }
+
+      const regeneratePlanning = Boolean(options?.regeneratePlanning);
+      const nextDays = rawNewDays.map((d) => {
+        if (!regeneratePlanning) {
+          const prevDay = existingDaysById.get(d.id);
+          if (prevDay) {
+            return {
+              ...d,
+              title: prevDay.title,
+              neighborhood: prevDay.neighborhood,
+              isCritical: prevDay.isCritical,
+              criticalBanner: prevDay.criticalBanner,
+            };
+          }
+        }
+        return d;
+      });
+      const newDayIds = nextDays.map((d) => d.id);
+      const newDayIdSet = new Set(newDayIds);
+
+      let generatedSteps: TripStep[] | null = null;
+      if (regeneratePlanning) {
+        const travelers = current.people
+          .filter((p) => p.trim().length > 0 && p.trim().toLowerCase() !== 'famille')
+          .map((name) => ({
+            name,
+            age: current.travelerAges?.[name],
+          }));
+
+        const aiRes = await generateTripSetupRemote({
+          language: lang,
+          destination: current.meta.destination,
+          neighborhood: fallbackNeighborhood,
+          startDate: start,
+          endDate: end,
+          dayIds: newDayIds,
+          travelers,
+          tripCurrency: current.currencies.tripCurrency,
+          budgetGoal: current.budgetGoalGbp,
+          prefillChecklist: false,
+          prefillItinerary: true,
+          prefillGroceries: false,
+        });
+
+        if (aiRes.error || aiRes.steps.length === 0) {
+          return {
+            ok: false,
+            error:
+              aiRes.error ||
+              (lang === 'fr'
+                ? 'Impossible de générer le nouveau planning IA.'
+                : 'Could not generate a new AI itinerary.'),
+          };
+        }
+
+        const perDayOrder: Record<string, number> = {};
+        generatedSteps = aiRes.steps
+          .filter((s) => newDayIdSet.has(s.dayId) && s.title?.trim())
+          .map((s) => {
+            const ord = perDayOrder[s.dayId] ?? 0;
+            perDayOrder[s.dayId] = ord + 1;
+            const costVal =
+              typeof s.costGbp === 'number' &&
+              Number.isFinite(s.costGbp) &&
+              s.costGbp > 0
+                ? Math.round(s.costGbp * 100) / 100
+                : undefined;
+            return {
+              id: generateId('step'),
+              dayId: s.dayId,
+              order: ord,
+              kind:
+                s.kind === 'repas' || s.kind === 'transport'
+                  ? s.kind
+                  : 'activite',
+              timeStart: (s.timeStart || '10h00').trim(),
+              timeEnd: s.timeEnd?.trim() || undefined,
+              title: s.title.trim(),
+              location: (s.location || current.meta.destination).trim(),
+              description: (s.description || '').trim(),
+              ayaRating: 'Adapté',
+              ayaNote: '',
+              adamRating: 'Adapté',
+              adamNote: '',
+              bookingStatus:
+                s.bookingStatus === 'a_reserver' ||
+                s.bookingStatus === 'reserve' ||
+                s.bookingStatus === 'sur_place' ||
+                s.bookingStatus === 'entree_libre'
+                  ? s.bookingStatus
+                  : 'entree_libre',
+              done: false,
+              costGbp: costVal,
+            };
+          });
+      }
+
+      const actualStart = nextDays[0].id;
+      const actualEnd = nextDays[nextDays.length - 1].id;
+      const nextSubtitle = formatTripSubtitle(
+        actualStart,
+        actualEnd,
+        fallbackNeighborhood
+      );
+      const nextMonogram = !current.meta.isLondonDefault
+        ? buildMonogram(current.meta.destination, actualStart)
+        : null;
+
+      mutate((prev) => {
+        let nextSteps: TripStep[];
+        let nextExpenses: Expense[];
+
+        if (regeneratePlanning && generatedSteps) {
+          nextSteps = generatedSteps;
+          // Preserve manual expenses (relocating orphan removed-day expenses to 'global')
+          const manualExpenses = prev.expenses
+            .filter((e) => !e.linkedStepId)
+            .map((e) =>
+              e.dayId !== 'global' && !newDayIdSet.has(e.dayId)
+                ? { ...e, dayId: 'global' }
+                : e
+            );
+          const linkedNewExpenses: Expense[] = generatedSteps
+            .filter((s) => typeof s.costGbp === 'number' && s.costGbp > 0)
+            .map((s) => ({
+              id: generateId('exp'),
+              dayId: s.dayId,
+              title: s.title,
+              category:
+                s.kind === 'transport'
+                  ? 'transports'
+                  : s.kind === 'repas'
+                    ? 'repas'
+                    : 'activites',
+              amountGbp: s.costGbp!,
+              paid: false,
+              forAll: true,
+              linkedStepId: s.id,
+            }));
+          nextExpenses = [...manualExpenses, ...linkedNewExpenses];
+        } else {
+          // Keep existing steps on overlapping days, drop steps on removed days, leave new days empty
+          nextSteps = prev.steps.filter((s) => newDayIdSet.has(s.dayId));
+          const keptStepIds = new Set(nextSteps.map((s) => s.id));
+          nextExpenses = prev.expenses
+            .filter((e) => !e.linkedStepId || keptStepIds.has(e.linkedStepId))
+            .map((e) =>
+              !e.linkedStepId &&
+              e.dayId !== 'global' &&
+              !newDayIdSet.has(e.dayId)
+                ? { ...e, dayId: 'global' }
+                : e
+            );
+        }
+
+        return {
+          ...prev,
+          meta: {
+            ...prev.meta,
+            startDate: actualStart,
+            endDate: actualEnd,
+            subtitle: nextSubtitle,
+            ...(nextMonogram
+              ? {
+                  monogramTop: nextMonogram.top,
+                  monogramBottom: nextMonogram.bottom,
+                }
+              : {}),
+          },
+          days: nextDays,
+          steps: nextSteps,
+          expenses: nextExpenses,
+        };
+      });
+
+      if (!newDayIdSet.has(selectedDayId) || regeneratePlanning) {
+        setSelectedDayId(nextDays[0].id);
+      }
+
+      notifyTripChange({
+        changeSummaryFr: regeneratePlanning
+          ? `a modifié les dates du voyage (${actualStart} → ${actualEnd}) et généré un nouveau planning`
+          : `a modifié les dates du voyage (${actualStart} → ${actualEnd})`,
+        changeSummaryEn: regeneratePlanning
+          ? `updated trip dates (${actualStart} → ${actualEnd}) and generated a new itinerary`
+          : `updated trip dates (${actualStart} → ${actualEnd})`,
+        sectionLabel: 'Infos',
+        tab: 'planning',
+      });
+
+      return { ok: true };
+    },
+    [lang, mutate, notifyTripChange, selectedDayId, setSelectedDayId]
   );
 
   const setHideBudgetForViewers = useCallback(
@@ -3808,6 +4043,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
       switchTrip,
       createNewTrip,
       updateTripMeta,
+      updateTripDates,
       lang,
       langPref,
       detectedDeviceLang,
@@ -3921,6 +4157,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
       switchTrip,
       createNewTrip,
       updateTripMeta,
+      updateTripDates,
       lang,
       langPref,
       detectedDeviceLang,

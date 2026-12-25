@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Award,
   Bell,
+  CalendarDays,
   Check,
   CheckSquare,
   ChevronDown,
@@ -15,6 +17,7 @@ import {
   FileText,
   Globe,
   Home,
+  Loader2,
   LogIn,
   LogOut,
   MapPin,
@@ -24,6 +27,7 @@ import {
   Shield,
   ShoppingCart,
   Smartphone,
+  Sparkles,
   Square,
   Trash2,
   Upload,
@@ -41,6 +45,7 @@ import {
   SUPABASE_AUTH_SQL_SNIPPET,
   TOWER_HAMLETS_MEMO,
 } from '../data/infos';
+import { buildTripDays } from '../data/tripFactory';
 import { UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
 import { FlightsCard } from './FlightsCard';
@@ -154,6 +159,7 @@ export function InfosTab() {
     addGroceryItem,
     deleteGroceryItem,
     updateTripMeta,
+    updateTripDates,
     updateCurrencies,
     addPerson,
     updatePersonAge,
@@ -181,6 +187,19 @@ export function InfosTab() {
   const { tripCurrency, homeCurrency } = state.currencies;
   const sameCurrency = tripCurrency === homeCurrency;
   const activeRate = sameCurrency ? 1 : state.rates.madPerGbp;
+
+  // Trip date editor state
+  const [draftStartDate, setDraftStartDate] = useState(state.meta.startDate);
+  const [draftEndDate, setDraftEndDate] = useState(state.meta.endDate);
+  const [datesConfirmOpen, setDatesConfirmOpen] = useState(false);
+  const [datesApplying, setDatesApplying] = useState<'none' | 'keep' | 'ai'>('none');
+  const [datesError, setDatesError] = useState<string | null>(null);
+  const [datesSuccessMsg, setDatesSuccessMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDraftStartDate(state.meta.startDate);
+    setDraftEndDate(state.meta.endDate);
+  }, [state.meta.startDate, state.meta.endDate]);
 
   // All dropdowns closed by default
   const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>({
@@ -1406,6 +1425,317 @@ export function InfosTab() {
                   className="w-full rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2 text-[12.5px] font-normal text-[#143B2B] focus:border-[#143B2B] focus:outline-none disabled:opacity-60"
                 />
               </div>
+
+              {/* Dates du voyage */}
+              {(() => {
+                const datesChanged =
+                  Boolean(draftStartDate) &&
+                  Boolean(draftEndDate) &&
+                  draftStartDate <= draftEndDate &&
+                  (draftStartDate !== state.meta.startDate ||
+                    draftEndDate !== state.meta.endDate);
+                const previewNewDays =
+                  draftStartDate && draftEndDate && draftStartDate <= draftEndDate
+                    ? buildTripDays(draftStartDate, draftEndDate, state.meta.destination)
+                    : [];
+                const existingIds = new Set(state.days.map((d) => d.id));
+                const nextIds = new Set(previewNewDays.map((d) => d.id));
+                const addedDaysCount = previewNewDays.filter(
+                  (d) => !existingIds.has(d.id)
+                ).length;
+                const removedDaysCount = state.days.filter(
+                  (d) => !nextIds.has(d.id)
+                ).length;
+                const removedStepsCount = state.steps.filter(
+                  (s) => !nextIds.has(s.dayId)
+                ).length;
+
+                const handleConfirmDateChange = async (regenerate: boolean) => {
+                  setDatesError(null);
+                  setDatesApplying(regenerate ? 'ai' : 'keep');
+                  const res = await updateTripDates(draftStartDate, draftEndDate, {
+                    regeneratePlanning: regenerate,
+                  });
+                  setDatesApplying('none');
+                  if (!res.ok) {
+                    setDatesError(
+                      res.error ??
+                        (lang === 'fr'
+                          ? 'Erreur lors de la mise à jour des dates.'
+                          : 'Error updating trip dates.')
+                    );
+                    return;
+                  }
+                  setDatesConfirmOpen(false);
+                  setDatesSuccessMsg(
+                    regenerate
+                      ? lang === 'fr'
+                        ? 'Dates mises à jour et nouveau planning IA généré.'
+                        : 'Dates updated and new AI itinerary generated.'
+                      : lang === 'fr'
+                        ? 'Dates mises à jour (nouveaux jours ajoutés, anciens jours retirés).'
+                        : 'Dates updated (new days added, old days removed).'
+                  );
+                  window.setTimeout(() => setDatesSuccessMsg(null), 4000);
+                };
+
+                return (
+                  <div className="space-y-2 rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-[#5F7067]">
+                        <CalendarDays className="h-3.5 w-3.5 text-[#B39258]" />
+                        {lang === 'fr' ? 'Dates du voyage' : 'Trip dates'}
+                      </span>
+                      {previewNewDays.length > 0 && (
+                        <span className="text-[11px] font-light tabular-nums text-[#8F7038]">
+                          {previewNewDays.length}{' '}
+                          {lang === 'fr'
+                            ? previewNewDays.length > 1
+                              ? 'jours'
+                              : 'jour'
+                            : previewNewDays.length > 1
+                              ? 'days'
+                              : 'day'}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label
+                          htmlFor="trip-meta-start-date"
+                          className="mb-1 block text-[10.5px] font-light text-[#5F7067]"
+                        >
+                          {lang === 'fr' ? 'Début' : 'Start'}
+                        </label>
+                        <input
+                          id="trip-meta-start-date"
+                          type="date"
+                          disabled={!canEdit}
+                          value={draftStartDate}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setDraftStartDate(val);
+                            if (val && draftEndDate && val > draftEndDate) {
+                              setDraftEndDate(val);
+                            }
+                            setDatesError(null);
+                          }}
+                          className="w-full rounded-xl border border-[#ECE7DE] bg-white px-2.5 py-2 text-[12px] font-normal tabular-nums text-[#143B2B] focus:border-[#143B2B] focus:outline-none disabled:opacity-60"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="trip-meta-end-date"
+                          className="mb-1 block text-[10.5px] font-light text-[#5F7067]"
+                        >
+                          {lang === 'fr' ? 'Fin' : 'End'}
+                        </label>
+                        <input
+                          id="trip-meta-end-date"
+                          type="date"
+                          disabled={!canEdit}
+                          min={draftStartDate || undefined}
+                          value={draftEndDate}
+                          onChange={(e) => {
+                            setDraftEndDate(e.target.value);
+                            setDatesError(null);
+                          }}
+                          className="w-full rounded-xl border border-[#ECE7DE] bg-white px-2.5 py-2 text-[12px] font-normal tabular-nums text-[#143B2B] focus:border-[#143B2B] focus:outline-none disabled:opacity-60"
+                        />
+                      </div>
+                    </div>
+
+                    {datesChanged && canEdit && (
+                      <div className="flex items-center justify-end gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraftStartDate(state.meta.startDate);
+                            setDraftEndDate(state.meta.endDate);
+                            setDatesError(null);
+                          }}
+                          className="rounded-xl border border-[#ECE7DE] bg-white px-3 py-1.5 text-[11.5px] font-light text-[#5F7067]"
+                        >
+                          {t.cancel}
+                        </button>
+                        <button
+                          type="button"
+                          id="apply-trip-dates-btn"
+                          onClick={() => {
+                            setDatesError(null);
+                            setDatesConfirmOpen(true);
+                          }}
+                          className="rounded-xl bg-[#143B2B] px-3.5 py-1.5 text-[11.5px] font-medium text-[#FAF8F4]"
+                        >
+                          {lang === 'fr'
+                            ? 'Appliquer les dates'
+                            : 'Apply new dates'}
+                        </button>
+                      </div>
+                    )}
+
+                    {datesSuccessMsg && (
+                      <p className="text-[11.5px] font-normal text-[#143B2B]">
+                        ✓ {datesSuccessMsg}
+                      </p>
+                    )}
+
+                    {datesConfirmOpen &&
+                      createPortal(
+                        <div
+                          role="dialog"
+                          aria-modal="true"
+                          className="fixed inset-0 z-[75] flex items-end justify-center bg-[#143B2B]/40 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+                        >
+                          <div className="w-full max-w-md overflow-hidden rounded-t-3xl border border-[#ECE7DE] bg-[#FAF8F4] shadow-xl sm:rounded-3xl">
+                            <div className="flex items-center justify-between border-b border-[#ECE7DE] px-5 pt-4 pb-3">
+                              <div className="flex items-center gap-2">
+                                <CalendarDays className="h-4.5 w-4.5 text-[#B39258]" />
+                                <h3 className="font-editorial text-[22px] font-normal text-[#143B2B]">
+                                  {lang === 'fr'
+                                    ? 'Nouvelles dates du voyage'
+                                    : 'New trip dates'}
+                                </h3>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={datesApplying !== 'none'}
+                                onClick={() => setDatesConfirmOpen(false)}
+                                aria-label="Close"
+                                className="flex h-8 w-8 items-center justify-center rounded-full border border-[#ECE7DE] bg-white text-[#143B2B] disabled:opacity-40"
+                              >
+                                <X className="h-4 w-4 stroke-[1.5]" />
+                              </button>
+                            </div>
+
+                            <div className="space-y-3.5 px-5 py-4 text-[13px] font-light text-[#5F7067]">
+                              <div className="rounded-2xl border border-[#ECE7DE] bg-white p-3.5 space-y-1.5">
+                                <p className="text-[12.5px] font-medium text-[#143B2B] tabular-nums">
+                                  {draftStartDate.split('-').reverse().join('/')} →{' '}
+                                  {draftEndDate.split('-').reverse().join('/')} (
+                                  {previewNewDays.length}{' '}
+                                  {lang === 'fr'
+                                    ? previewNewDays.length > 1
+                                      ? 'jours'
+                                      : 'jour'
+                                    : previewNewDays.length > 1
+                                      ? 'days'
+                                      : 'day'}
+                                  )
+                                </p>
+                                <div className="flex flex-wrap gap-1.5 text-[11px]">
+                                  {addedDaysCount > 0 && (
+                                    <span className="rounded-full bg-[#EEF5F1] px-2.5 py-0.5 text-[#143B2B]">
+                                      +{addedDaysCount}{' '}
+                                      {lang === 'fr'
+                                        ? addedDaysCount > 1
+                                          ? 'nouveaux jours'
+                                          : 'nouveau jour'
+                                        : addedDaysCount > 1
+                                          ? 'new days'
+                                          : 'new day'}
+                                    </span>
+                                  )}
+                                  {removedDaysCount > 0 && (
+                                    <span className="rounded-full bg-[#FCF5F5] px-2.5 py-0.5 text-[#7C2D36]">
+                                      -{removedDaysCount}{' '}
+                                      {lang === 'fr'
+                                        ? removedDaysCount > 1
+                                          ? 'anciens jours'
+                                          : 'ancien jour'
+                                        : removedDaysCount > 1
+                                          ? 'old days'
+                                          : 'old day'}
+                                      {removedStepsCount > 0
+                                        ? ` (${removedStepsCount} ${
+                                            lang === 'fr'
+                                              ? removedStepsCount > 1
+                                                ? 'étapes'
+                                                : 'étape'
+                                              : removedStepsCount > 1
+                                                ? 'steps'
+                                                : 'step'
+                                          })`
+                                        : ''}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <p className="leading-relaxed text-[#143B2B]">
+                                {lang === 'fr'
+                                  ? 'Souhaitez-vous générer un nouveau planning complet adapté à ces nouvelles dates ?'
+                                  : 'Would you like to generate a brand-new AI itinerary for these updated dates?'}
+                              </p>
+
+                              {datesError && (
+                                <p className="rounded-xl border border-[#7C2D36]/25 bg-[#FCF5F5] px-3 py-2 text-[12px] text-[#7C2D36]">
+                                  {datesError}
+                                </p>
+                              )}
+
+                              <div className="space-y-2 pt-1">
+                                <button
+                                  type="button"
+                                  disabled={datesApplying !== 'none'}
+                                  onClick={() => void handleConfirmDateChange(true)}
+                                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#143B2B] px-4 py-3 text-[13px] font-medium text-[#FAF8F4] disabled:opacity-60"
+                                >
+                                  {datesApplying === 'ai' ? (
+                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                  ) : (
+                                    <Sparkles className="h-4 w-4 text-[#D7BD8A]" />
+                                  )}
+                                  <span>
+                                    {datesApplying === 'ai'
+                                      ? lang === 'fr'
+                                        ? 'Création du nouveau planning…'
+                                        : 'Generating new itinerary…'
+                                      : lang === 'fr'
+                                        ? 'Oui, créer un nouveau planning'
+                                        : 'Yes, create a new itinerary'}
+                                  </span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  disabled={datesApplying !== 'none'}
+                                  onClick={() => void handleConfirmDateChange(false)}
+                                  className="flex w-full flex-col items-center justify-center rounded-2xl border border-[#ECE7DE] bg-white px-4 py-2.5 text-center transition hover:border-[#B39258] disabled:opacity-60"
+                                >
+                                  <span className="text-[13px] font-medium text-[#143B2B]">
+                                    {lang === 'fr'
+                                      ? 'Non, garder mon planning actuel'
+                                      : 'No, keep my current itinerary'}
+                                  </span>
+                                  <span className="mt-0.5 text-[11px] font-light text-[#5F7067]">
+                                    {lang === 'fr'
+                                      ? 'Ajoute les nouveaux jours vides et retire les anciens jours'
+                                      : 'Adds new empty days and removes old days'}
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="border-t border-[#ECE7DE] px-5 pt-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] text-right">
+                              <button
+                                type="button"
+                                disabled={datesApplying !== 'none'}
+                                onClick={() => setDatesConfirmOpen(false)}
+                                className="rounded-xl px-3.5 py-1.5 text-[12px] font-light text-[#5F7067] disabled:opacity-40"
+                              >
+                                {t.cancel}
+                              </button>
+                            </div>
+                          </div>
+                        </div>,
+                        document.body
+                      )}
+                  </div>
+                );
+              })()}
+
               <div>
                 <label
                   htmlFor="trip-meta-subtitle-input"

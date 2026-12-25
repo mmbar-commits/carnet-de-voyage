@@ -250,7 +250,7 @@ export const UI_TEXT = {
       checklistPlaceholder: 'Ajouter un pense-bête...',
       peopleTitle: 'Voyageurs',
       peopleDesc:
-        'Ajoutez ou retirez les voyageurs et précisez leur âge pour automatiser la compatibilité des activités, personnaliser le journal IA et ventiler le budget.',
+        'Ajoutez ou retirez les voyageurs et précisez leur âge pour personnaliser le journal IA et ventiler le budget.',
       peoplePlaceholder: 'Prénom du voyageur...',
       peopleAgePlaceholder: 'Âge',
       peopleYearsUnit: 'ans',
@@ -657,7 +657,7 @@ export const UI_TEXT = {
       checklistPlaceholder: 'Add a checklist item...',
       peopleTitle: 'Travellers',
       peopleDesc:
-        'Add or remove travellers and set their age to automate activity compatibility, personalise the AI journal, and split the budget.',
+        'Add or remove travellers and set their age to personalise the AI journal and split the budget.',
       peoplePlaceholder: 'Traveller name...',
       peopleAgePlaceholder: 'Age',
       peopleYearsUnit: 'yo',

@@ -16,7 +16,6 @@ import { BONUS_ACTIVITIES } from '../data/bonusActivities';
 import { formatCurrencyAmount, getCurrencyChipLabel } from '../data/currencies';
 import {
   getDayLabel,
-  getKidRatingLabel,
   getTagLabel,
   UI_TEXT,
 } from '../i18n/translations';
@@ -27,10 +26,7 @@ import type {
   TripDay,
   TripTodoItem,
 } from '../types/trip';
-import {
-  computeStepCompatibility,
-  getYoungestTravelerAge,
-} from '../utils/compatibility';
+import { getYoungestTravelerAge } from '../utils/compatibility';
 
 type ScopeFilter = 'todo' | 'planned' | 'bonus' | 'all';
 type TodoKindFilter = 'all' | 'activite' | 'repas';
@@ -154,30 +150,10 @@ export function ActivitesTab() {
         if (tag === 'gratuit') {
           return stepTags.includes('gratuit') || step.costGbp === 0;
         }
-        if (tag === 'top_4_ans') {
-          if (stepTags.includes('top_4_ans')) return true;
-          const compat = computeStepCompatibility(
-            step,
-            state.people,
-            state.travelerAges,
-            state.meta.isLondonDefault,
-            lang
-          );
-          return compat.length > 0 && compat.every((c) => c.rating !== 'Calme' && !c.belowMinAge);
-        }
         return stepTags.includes(tag);
       });
     });
-  }, [
-    isLondon,
-    scope,
-    plannedActivities,
-    activeTags,
-    state.people,
-    state.travelerAges,
-    state.meta.isLondonDefault,
-    lang,
-  ]);
+  }, [isLondon, scope, plannedActivities, activeTags]);
 
   const filteredBonus = useMemo(() => {
     if (!isLondon || scope === 'todo' || scope === 'planned') return [];
@@ -759,16 +735,6 @@ export function ActivitesTab() {
                     <p className="text-[12px] text-[#5F7067]">
                       {t.activities.access} : {act.transport}
                     </p>
-                    <div className="space-y-1.5 rounded-xl bg-[#FAF8F4] px-3 py-2.5 text-[12px] text-[#5F7067]">
-                      <p>
-                        <span className="font-medium text-[#143B2B]">Aya — </span>
-                        {act.ayaNote}
-                      </p>
-                      <p>
-                        <span className="font-medium text-[#143B2B]">Adam — </span>
-                        {act.adamNote}
-                      </p>
-                    </div>
                   </div>
                 )}
 
@@ -876,13 +842,6 @@ export function ActivitesTab() {
           {filteredPlanned.map((step) => {
             const day = dayMap[step.dayId];
             const dl = day ? getDayLabel(day, lang) : undefined;
-            const compat = computeStepCompatibility(
-              step,
-              state.people,
-              state.travelerAges,
-              state.meta.isLondonDefault,
-              lang
-            );
             return (
               <div
                 key={step.id}
@@ -902,18 +861,6 @@ export function ActivitesTab() {
                   <p className="font-editorial mt-0.5 truncate text-[19px] font-medium text-[#143B2B]">
                     {step.title}
                   </p>
-                  {compat.length > 0 && (
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-light text-[#5F7067]">
-                      {compat.map((c, idx) => (
-                        <span key={c.name} className="inline-flex items-center gap-1.5">
-                          {idx > 0 && <span className="text-[#D4CBB9]">•</span>}
-                          <span className={c.belowMinAge ? 'font-normal text-[#7C2D36]' : undefined}>
-                            {c.name} · {getKidRatingLabel(c.rating, lang)}
-                          </span>
-                        </span>
-                      ))}
-                    </div>
-                  )}
                 </div>
 
                 <button

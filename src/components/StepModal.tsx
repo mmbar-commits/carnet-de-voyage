@@ -15,7 +15,6 @@ import {
   getBookingLabel,
   getCategoryLabel,
   getDayLabel,
-  getKidRatingLabel,
   UI_TEXT,
 } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
@@ -23,14 +22,12 @@ import type {
   BookingStatus,
   Expense,
   ExpenseCategory,
-  KidCompatibility,
   StepExpenseItem,
   StepKind,
   TransportMode,
   TripStep,
 } from '../types/trip';
 import { useModalBackHandler } from '../utils/backNavigation';
-import { computeStepCompatibility } from '../utils/compatibility';
 import {
   formatExpensePeopleLabel,
   getIndividualTravelers,
@@ -58,8 +55,6 @@ function defaultCategoryForKind(kind?: StepKind): ExpenseCategory {
   if (kind === 'repas') return 'repas';
   return 'activites';
 }
-
-const KID_RATING_OPTIONS: KidCompatibility[] = ['Top', 'Adapté', 'Calme'];
 
 export function StepModal({
   defaultDayId,
@@ -98,15 +93,6 @@ export function StepModal({
   const [description, setDescription] = useState(initialStep?.description ?? '');
   const [bookingStatus, setBookingStatus] = useState<BookingStatus>(
     initialStep?.bookingStatus ?? 'entree_libre'
-  );
-  const [minAgeStr, setMinAgeStr] = useState(
-    typeof initialStep?.minAge === 'number' ? String(initialStep.minAge) : ''
-  );
-  const [travelerRatings, setTravelerRatings] = useState<
-    Record<string, KidCompatibility>
-  >(() => ({ ...(initialStep?.travelerRatings ?? {}) }));
-  const [travelerNotes, setTravelerNotes] = useState<Record<string, string>>(
-    () => ({ ...(initialStep?.travelerNotes ?? {}) })
   );
   const [costGbp, setCostGbp] = useState(
     typeof initialStep?.costGbp === 'number' ? String(initialStep.costGbp) : ''
@@ -265,61 +251,6 @@ export function StepModal({
   };
 
   const isTransport = kind === 'transport';
-  const parsedMinAge = useMemo(() => {
-    const trimmed = minAgeStr.trim();
-    if (!trimmed) return undefined;
-    const n = Number(trimmed);
-    return Number.isFinite(n) && n >= 0 && n <= 99 ? Math.floor(n) : undefined;
-  }, [minAgeStr]);
-
-  const draftCompatibility = useMemo(() => {
-    if (isTransport) return [];
-    const draftStep: TripStep = {
-      id: initialStep?.id ?? 'draft',
-      dayId,
-      order: initialStep?.order ?? 0,
-      kind,
-      timeStart: timeStart.trim() || '10h00',
-      title: title.trim(),
-      location: location.trim() || state.meta.destination,
-      description: description.trim(),
-      ayaRating: initialStep?.ayaRating ?? 'Adapté',
-      ayaNote: initialStep?.ayaNote ?? '',
-      adamRating: initialStep?.adamRating ?? 'Adapté',
-      adamNote: initialStep?.adamNote ?? '',
-      minAge: parsedMinAge,
-      travelerRatings,
-      travelerNotes,
-      bookingStatus,
-      done: false,
-      tags: initialStep?.tags,
-    };
-    return computeStepCompatibility(
-      draftStep,
-      state.people,
-      state.travelerAges,
-      state.meta.isLondonDefault,
-      lang
-    );
-  }, [
-    isTransport,
-    initialStep,
-    dayId,
-    kind,
-    timeStart,
-    title,
-    location,
-    description,
-    parsedMinAge,
-    travelerRatings,
-    travelerNotes,
-    bookingStatus,
-    state.meta.destination,
-    state.meta.isLondonDefault,
-    state.people,
-    state.travelerAges,
-    lang,
-  ]);
 
   const handleKindChange = (nextKind: StepKind) => {
     setKind(nextKind);
@@ -336,15 +267,6 @@ export function StepModal({
     const defaultDesc = isTransport
       ? tm.defaultTransportDescription
       : tm.defaultDescription;
-
-    const cleanRatings: Record<string, KidCompatibility> = {};
-    for (const [k, v] of Object.entries(travelerRatings)) {
-      if (v) cleanRatings[k] = v;
-    }
-    const cleanNotes: Record<string, string> = {};
-    for (const [k, v] of Object.entries(travelerNotes)) {
-      if (v.trim()) cleanNotes[k] = v.trim();
-    }
 
     const cleanExpenses: StepExpenseItem[] = stepExpenses
       .filter(
@@ -380,15 +302,6 @@ export function StepModal({
       ayaNote: initialStep?.ayaNote ?? '',
       adamRating: initialStep?.adamRating ?? 'Adapté',
       adamNote: initialStep?.adamNote ?? '',
-      minAge: isTransport ? undefined : parsedMinAge,
-      travelerRatings:
-        !isTransport && Object.keys(cleanRatings).length > 0
-          ? cleanRatings
-          : undefined,
-      travelerNotes:
-        !isTransport && Object.keys(cleanNotes).length > 0
-          ? cleanNotes
-          : undefined,
       bookingStatus,
       done: initialStep?.done ?? false,
       costGbp: finalCost,
@@ -933,116 +846,6 @@ export function StepModal({
               className="w-full rounded-xl border border-[#E7E2D8] bg-white px-3 py-2 text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
             />
           </div>
-
-          {!isTransport && (
-            <div className="space-y-2.5 rounded-2xl border border-[#E7E2D8] bg-white p-3">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]">
-                    {lang === 'fr'
-                      ? 'Compatibilité voyageurs'
-                      : 'Traveller compatibility'}
-                  </p>
-                  <p className="text-[11px] font-light text-[#5F7067]">
-                    {lang === 'fr'
-                      ? 'Calculée automatiquement selon l’âge des voyageurs'
-                      : 'Automatically computed from traveller ages'}
-                  </p>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <label
-                    htmlFor="step-min-age-input"
-                    className="text-[11px] font-medium text-[#4C6358]"
-                  >
-                    {lang === 'fr' ? 'Âge min.' : 'Min. age'}
-                  </label>
-                  <input
-                    id="step-min-age-input"
-                    type="number"
-                    min={0}
-                    max={99}
-                    value={minAgeStr}
-                    onChange={(e) => setMinAgeStr(e.target.value)}
-                    placeholder="—"
-                    className="w-14 rounded-lg border border-[#E7E2D8] bg-[#FAF8F4] px-2 py-1 text-center text-[12px] tabular-nums text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              {draftCompatibility.length > 0 ? (
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {draftCompatibility.map((item) => {
-                    const manualRating = travelerRatings[item.name] ?? '';
-                    const manualNote = travelerNotes[item.name] ?? '';
-                    return (
-                      <div
-                        key={item.name}
-                        className="rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] p-2.5"
-                      >
-                        <div className="mb-1.5 flex items-center justify-between gap-1.5">
-                          <span
-                            className={`text-[11.5px] font-semibold ${
-                              item.belowMinAge ? 'text-[#7C2D36]' : 'text-[#143B2B]'
-                            }`}
-                          >
-                            {item.name}
-                            {typeof item.age === 'number'
-                              ? ` (${item.age} ${t.infos.peopleYearsUnit})`
-                              : ''}
-                          </span>
-                          <select
-                            value={manualRating}
-                            onChange={(e) => {
-                              const val = e.target.value as '' | KidCompatibility;
-                              setTravelerRatings((prev) => {
-                                const next = { ...prev };
-                                if (!val) {
-                                  delete next[item.name];
-                                } else {
-                                  next[item.name] = val;
-                                }
-                                return next;
-                              });
-                            }}
-                            className="rounded-lg border border-[#E7E2D8] bg-white px-2 py-0.5 text-[11px] text-[#143B2B]"
-                          >
-                            <option value="">
-                              {lang === 'fr' ? 'Auto' : 'Auto'} ·{' '}
-                              {getKidRatingLabel(item.rating, lang)}
-                            </option>
-                            {KID_RATING_OPTIONS.map((rating) => (
-                              <option key={rating} value={rating}>
-                                {getKidRatingLabel(rating, lang)}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <input
-                          type="text"
-                          value={manualNote}
-                          onChange={(e) =>
-                            setTravelerNotes((prev) => ({
-                              ...prev,
-                              [item.name]: e.target.value,
-                            }))
-                          }
-                          placeholder={item.note}
-                          className="w-full rounded-lg border border-[#E7E2D8] bg-white px-2.5 py-1.5 text-[12px] text-[#143B2B] placeholder:text-[#5F7067]/70"
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p className="rounded-xl bg-[#FAF8F4] px-3 py-2 text-[11.5px] font-light text-[#5F7067]">
-                  {lang === 'fr'
-                    ? 'Précisez l’âge des voyageurs dans Infos → Voyageurs pour calculer automatiquement la compatibilité.'
-                    : 'Set traveller ages in Info → Travellers to compute compatibility automatically.'}
-                </p>
-              )}
-            </div>
-          )}
-
           </div>
 
           <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#E7E2D8] bg-[#FAF8F4] px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">

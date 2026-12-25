@@ -22,6 +22,7 @@ import {
   LogOut,
   MapPin,
   Pencil,
+  Plane,
   Plus,
   RotateCcw,
   Shield,
@@ -192,9 +193,11 @@ export function InfosTab() {
   const [draftStartDate, setDraftStartDate] = useState(state.meta.startDate);
   const [draftEndDate, setDraftEndDate] = useState(state.meta.endDate);
   const [datesConfirmOpen, setDatesConfirmOpen] = useState(false);
+  const [shouldUpdateFlights, setShouldUpdateFlights] = useState(true);
   const [datesApplying, setDatesApplying] = useState<'none' | 'keep' | 'ai'>('none');
   const [datesError, setDatesError] = useState<string | null>(null);
   const [datesSuccessMsg, setDatesSuccessMsg] = useState<string | null>(null);
+  const flightsSectionRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setDraftStartDate(state.meta.startDate);
@@ -719,10 +722,12 @@ export function InfosTab() {
         </div>
 
         {/* 1. Vols (tous les voyages) */}
-        <FlightsCard
-          isOpen={openSections.flights}
-          onToggle={() => toggleSection('flights')}
-        />
+        <div ref={flightsSectionRef}>
+          <FlightsCard
+            isOpen={openSections.flights}
+            onToggle={() => toggleSection('flights')}
+          />
+        </div>
 
         {isLondon && (
           <>
@@ -1450,11 +1455,16 @@ export function InfosTab() {
                   (s) => !nextIds.has(s.dayId)
                 ).length;
 
+                const existingFlights = state.flights ?? [];
+                const hasExistingFlights = existingFlights.length > 0;
+
                 const handleConfirmDateChange = async (regenerate: boolean) => {
                   setDatesError(null);
                   setDatesApplying(regenerate ? 'ai' : 'keep');
+                  const applyFlights = hasExistingFlights && shouldUpdateFlights;
                   const res = await updateTripDates(draftStartDate, draftEndDate, {
                     regeneratePlanning: regenerate,
+                    updateFlightDates: applyFlights,
                   });
                   setDatesApplying('none');
                   if (!res.ok) {
@@ -1467,16 +1477,33 @@ export function InfosTab() {
                     return;
                   }
                   setDatesConfirmOpen(false);
+                  if (applyFlights) {
+                    setOpenSections((prev) => ({ ...prev, flights: true }));
+                    window.setTimeout(() => {
+                      flightsSectionRef.current?.scrollIntoView({
+                        behavior: 'smooth',
+                        block: 'start',
+                      });
+                    }, 120);
+                  }
                   setDatesSuccessMsg(
                     regenerate
                       ? lang === 'fr'
-                        ? 'Dates mises à jour et nouveau planning IA généré.'
-                        : 'Dates updated and new AI itinerary generated.'
+                        ? applyFlights
+                          ? 'Dates mises à jour, nouveau planning IA généré et dates de vols ajustées.'
+                          : 'Dates mises à jour et nouveau planning IA généré.'
+                        : applyFlights
+                          ? 'Dates updated, new AI itinerary generated, and flight dates adjusted.'
+                          : 'Dates updated and new AI itinerary generated.'
                       : lang === 'fr'
-                        ? 'Dates mises à jour (nouveaux jours ajoutés, anciens jours retirés).'
-                        : 'Dates updated (new days added, old days removed).'
+                        ? applyFlights
+                          ? 'Dates mises à jour et dates de vols ajustées (vérifiez vos vols ci-dessus).'
+                          : 'Dates mises à jour (nouveaux jours ajoutés, anciens jours retirés).'
+                        : applyFlights
+                          ? 'Dates updated and flight dates adjusted (review your flights above).'
+                          : 'Dates updated (new days added, old days removed).'
                   );
-                  window.setTimeout(() => setDatesSuccessMsg(null), 4000);
+                  window.setTimeout(() => setDatesSuccessMsg(null), 5000);
                 };
 
                 return (
@@ -1564,6 +1591,7 @@ export function InfosTab() {
                           id="apply-trip-dates-btn"
                           onClick={() => {
                             setDatesError(null);
+                            setShouldUpdateFlights(hasExistingFlights);
                             setDatesConfirmOpen(true);
                           }}
                           className="rounded-xl bg-[#143B2B] px-3.5 py-1.5 text-[11.5px] font-medium text-[#FAF8F4]"
@@ -1662,6 +1690,41 @@ export function InfosTab() {
                                   )}
                                 </div>
                               </div>
+
+                              {hasExistingFlights && (
+                                <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-[#B39258]/40 bg-[#F8F3E9]/70 p-3">
+                                  <input
+                                    type="checkbox"
+                                    checked={shouldUpdateFlights}
+                                    disabled={datesApplying !== 'none'}
+                                    onChange={(e) =>
+                                      setShouldUpdateFlights(e.target.checked)
+                                    }
+                                    className="mt-0.5 h-4 w-4 shrink-0 accent-[#143B2B]"
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-[#143B2B]">
+                                      <Plane className="h-3.5 w-3.5 shrink-0 text-[#B39258]" />
+                                      <span>
+                                        {lang === 'fr'
+                                          ? `Mettre à jour vos vols (${existingFlights.length})`
+                                          : `Update your flights (${existingFlights.length})`}
+                                      </span>
+                                    </p>
+                                    <p className="mt-0.5 text-[11px] font-light leading-snug text-[#5F7067]">
+                                      {lang === 'fr'
+                                        ? `Ajuste les dates Aller/Retour (${existingFlights
+                                            .map((f) => f.flightNumber)
+                                            .filter(Boolean)
+                                            .join(', ')}) et ouvre Infos → Vols pour vérifier les horaires ou rechercher de nouveaux vols.`
+                                        : `Adjusts outbound/return dates (${existingFlights
+                                            .map((f) => f.flightNumber)
+                                            .filter(Boolean)
+                                            .join(', ')}) and opens Info → Flights to verify times or search new flights.`}
+                                    </p>
+                                  </div>
+                                </label>
+                              )}
 
                               <p className="leading-relaxed text-[#143B2B]">
                                 {lang === 'fr'

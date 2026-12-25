@@ -201,7 +201,7 @@ interface TripContextValue {
   updateTripDates: (
     startDate: string,
     endDate: string,
-    options?: { regeneratePlanning?: boolean }
+    options?: { regeneratePlanning?: boolean; updateFlightDates?: boolean }
   ) => Promise<{ ok: boolean; error?: string }>;
 
   lang: Language;
@@ -1699,7 +1699,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
     async (
       nextStartDate: string,
       nextEndDate: string,
-      options?: { regeneratePlanning?: boolean }
+      options?: { regeneratePlanning?: boolean; updateFlightDates?: boolean }
     ): Promise<{ ok: boolean; error?: string }> => {
       const start = nextStartDate.trim();
       const end = nextEndDate.trim();
@@ -1882,6 +1882,25 @@ export function TripProvider({ children }: { children: ReactNode }) {
             );
         }
 
+        const nextFlights =
+          options?.updateFlightDates && prev.flights && prev.flights.length > 0
+            ? prev.flights.map((f) => {
+                if (f.direction === 'outbound') {
+                  return { ...f, date: actualStart };
+                }
+                if (f.direction === 'inbound') {
+                  return { ...f, date: actualEnd };
+                }
+                if (f.date === prev.meta.startDate) {
+                  return { ...f, date: actualStart };
+                }
+                if (f.date === prev.meta.endDate) {
+                  return { ...f, date: actualEnd };
+                }
+                return f;
+              })
+            : prev.flights;
+
         return {
           ...prev,
           meta: {
@@ -1899,6 +1918,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
           days: nextDays,
           steps: nextSteps,
           expenses: nextExpenses,
+          flights: nextFlights,
         };
       });
 

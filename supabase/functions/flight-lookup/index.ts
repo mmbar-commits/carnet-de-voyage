@@ -176,9 +176,10 @@ Respond ONLY with a valid JSON object (no surrounding text, no markdown):
 }
 List up to 8 real flights maximum. Never invent fake flight numbers.`;
 
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-        geminiApiKey
-      )}`;
+      const model = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite').trim();
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        model
+      )}:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
       const geminiRes = await fetch(geminiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

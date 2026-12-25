@@ -242,7 +242,13 @@ ${message}`;
 
     const primaryModel = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite').trim();
     const candidateModels = Array.from(
-      new Set([primaryModel, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash-lite'])
+      new Set([
+        primaryModel,
+        'gemini-3.5-flash-lite',
+        'gemini-3.1-flash-lite',
+        'gemini-3.6-flash',
+        'gemini-3.8-flash',
+      ])
     );
 
     const userParts: Array<

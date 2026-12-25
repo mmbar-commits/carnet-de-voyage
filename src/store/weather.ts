@@ -33,7 +33,7 @@ export interface WeatherTripMeta {
 export const WEATHER_TTL_MS = 2 * 60 * 60 * 1000;
 
 export function getWeatherStorageKey(tripId: string): string {
-  return `carnet-de-voyage:weather:v3:${tripId || 'default'}`;
+  return `carnet-de-voyage:weather:v4:${tripId || 'default'}`;
 }
 
 const VALID_KINDS: ReadonlySet<WeatherKind> = new Set([
@@ -431,6 +431,107 @@ export async function fetchOpenMeteoWeather(
       }
     } catch {
       // Ignore archive errors gracefully
+    }
+  }
+
+  // 3. Seasonal normals (same dates in previous year via Open-Meteo Archive)
+  // for any future days beyond the 16-day forecast horizon
+  const missingFutureIds = days
+    .map((d) => d.id)
+    .filter((id) => id >= todayIso && !forecasts[id])
+    .sort();
+  if (missingFutureIds.length > 0) {
+    const shiftIsoYear = (iso: string, deltaYears: number): string => {
+      const [yStr, mStr, dStr] = iso.split('-');
+      const targetYear = Number(yStr) + deltaYears;
+      let targetDay = Number(dStr);
+      // Handle Feb 29 -> Feb 28 on non-leap years
+      if (mStr === '02' && targetDay === 29) {
+        const isLeap =
+          (targetYear % 4 === 0 && targetYear % 100 !== 0) ||
+          targetYear % 400 === 0;
+        if (!isLeap) targetDay = 28;
+      }
+      return `${targetYear}-${mStr}-${String(targetDay).padStart(2, '0')}`;
+    };
+
+    // Shift back by 1 year (or more if trip is >1 year ahead) so end date is strictly in the past
+    let deltaYears = -1;
+    while (
+      shiftIsoYear(missingFutureIds[missingFutureIds.length - 1], deltaYears) >=
+        todayIso &&
+      deltaYears > -5
+    ) {
+      deltaYears -= 1;
+    }
+
+    const histToTripId = new Map<string, string>();
+    const shiftedDates: string[] = [];
+    for (const tripDayId of missingFutureIds) {
+      const histId = shiftIsoYear(tripDayId, deltaYears);
+      histToTripId.set(histId, tripDayId);
+      shiftedDates.push(histId);
+    }
+
+    const histStart = shiftedDates[0];
+    const histEnd = shiftedDates[shiftedDates.length - 1];
+    const seasonalUrl = `https://archive-api.open-meteo.com/v1/archive?latitude=${encodeURIComponent(
+      String(meta.lat)
+    )}&longitude=${encodeURIComponent(
+      String(meta.lng)
+    )}&start_date=${encodeURIComponent(histStart)}&end_date=${encodeURIComponent(
+      histEnd
+    )}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=${encodeURIComponent(
+      tz
+    )}`;
+
+    try {
+      const response = await fetch(seasonalUrl, { method: 'GET', signal });
+      if (response.ok) {
+        const data = (await response.json()) as OpenMeteoDailyResponse;
+        const daily = data.daily;
+        if (daily?.time) {
+          const times = daily.time;
+          const codes = daily.weather_code ?? [];
+          const maxs = daily.temperature_2m_max ?? [];
+          const mins = daily.temperature_2m_min ?? [];
+          const sums = daily.precipitation_sum ?? [];
+          for (let i = 0; i < times.length; i += 1) {
+            const tripDayId = histToTripId.get(times[i]);
+            if (!tripDayId) continue;
+            const maxVal = maxs[i];
+            const minVal = mins[i];
+            if (typeof maxVal !== 'number' || typeof minVal !== 'number') continue;
+            const sumVal = sums[i];
+            const codeVal = codes[i];
+            const precipMm =
+              typeof sumVal === 'number' && Number.isFinite(sumVal)
+                ? Math.max(0, Math.round(sumVal * 10) / 10)
+                : 0;
+            const estimatedRainPct =
+              precipMm <= 0.1
+                ? 10
+                : precipMm <= 2
+                  ? 35
+                  : precipMm <= 8
+                    ? 60
+                    : 80;
+            forecasts[tripDayId] = {
+              dayId: tripDayId,
+              kind: mapWmoToKind(typeof codeVal === 'number' ? codeVal : 3),
+              minC: Math.round(minVal),
+              maxC: Math.round(maxVal),
+              rainPct: estimatedRainPct,
+              isForecast: false,
+              isObserved: false,
+              updatedAt,
+            };
+          }
+          anySuccess = true;
+        }
+      }
+    } catch {
+      // Ignore seasonal archive errors gracefully
     }
   }
 

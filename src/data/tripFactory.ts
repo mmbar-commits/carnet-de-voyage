@@ -528,8 +528,7 @@ export function createBlankTripState(
   const subtitle = formatTripSubtitle(actualStart, actualEnd, cleanNeighborhood);
   const homePerTrip = getApproxRate(input.tripCurrency, input.homeCurrency);
   const eurPerTrip = getApproxRate(input.tripCurrency, 'EUR');
-  const cleanPeople =
-    input.people.length > 0 ? input.people : ['Famille'];
+  const cleanPeople = input.people.map((p) => p.trim()).filter(Boolean);
 
   const practicalNotes: PracticalNote[] = [
     {

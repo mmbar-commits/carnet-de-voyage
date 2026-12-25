@@ -559,10 +559,7 @@ export function CreateTripWizard({
         })
         .filter((t) => t.name.length > 0);
 
-      const peopleList =
-        cleanTravelers.length > 0
-          ? ['Famille', ...cleanTravelers.map((t) => t.name)]
-          : ['Famille'];
+      const peopleList = cleanTravelers.map((t) => t.name);
       const travelerAges: Record<string, number> = {};
       for (const t of cleanTravelers) {
         if (typeof t.age === 'number') {
@@ -1865,13 +1862,21 @@ export function CreateTripWizard({
                             {Math.max(...weatherDays.map((w) => w.maxC))}°C
                           </span>
                           <span className="rounded-full border border-[#ECE7DE] bg-[#FAF8F4] px-2.5 py-0.5 text-[10px] text-[#5F7067]">
-                            {weatherDays.some((w) => w.isForecast)
-                              ? isFr
-                                ? 'Prévisions'
-                                : 'Forecast'
-                              : isFr
+                            {(() => {
+                              const hasForecast = weatherDays.some((w) => w.isForecast);
+                              const hasNormal = weatherDays.some((w) => !w.isForecast);
+                              if (hasForecast && hasNormal) {
+                                return isFr
+                                  ? 'Prévisions + Normales'
+                                  : 'Forecast + Normals';
+                              }
+                              if (hasForecast) {
+                                return isFr ? 'Prévisions' : 'Forecast';
+                              }
+                              return isFr
                                 ? 'Normales de saison'
-                                : 'Seasonal averages'}
+                                : 'Seasonal averages';
+                            })()}
                           </span>
                         </div>
                         {weatherAdvice && (
@@ -1882,7 +1887,7 @@ export function CreateTripWizard({
                       </div>
 
                       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                        {weatherDays.slice(0, 9).map((w, idx) => (
+                        {weatherDays.map((w, idx) => (
                           <div
                             key={w.dayId}
                             className="flex items-center justify-between gap-1.5 rounded-xl border border-[#ECE7DE] bg-white px-2.5 py-2"
@@ -1899,6 +1904,11 @@ export function CreateTripWizard({
                                 </p>
                                 <p className="truncate text-[10px] font-light text-[#5F7067]">
                                   {getWeatherConditionLabel(w.kind, lang)}
+                                  {!w.isForecast && (
+                                    <span className="ml-1 text-[9px] text-[#8A9690]">
+                                      · {isFr ? 'Normale' : 'Normal'}
+                                    </span>
+                                  )}
                                 </p>
                               </div>
                             </div>

@@ -44,9 +44,9 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 async function fetchGeminiWithFallback(
   apiKey: string,
-  payload: unknown
+  payload: Record<string, unknown>
 ): Promise<
-  | { ok: true; response: Response; model: string }
+  | { ok: true; response: Response; model: string; grounded: boolean }
   | { ok: false; status: number; errorText: string }
 > {
   const primaryModel = (
@@ -64,35 +64,72 @@ async function fetchGeminiWithFallback(
     ])
   ).filter(Boolean);
 
-  const body = JSON.stringify(payload);
+  const hasTools = Array.isArray(payload.tools) && payload.tools.length > 0;
+  // Pass 1: with Google Search grounding (if requested) on top models.
+  // Pass 2: if grounding hits 429/503/400 quota limits, fall back to standard JSON call without tools.
+  const passes: Array<{ grounded: boolean; models: string[]; body: string }> = [];
+  if (hasTools) {
+    passes.push({
+      grounded: true,
+      models: candidateModels.slice(0, 3),
+      body: JSON.stringify(payload),
+    });
+    const { tools: _omitTools, ...withoutTools } = payload;
+    const prevGenCfg =
+      (withoutTools.generationConfig as Record<string, unknown> | undefined) ??
+      {};
+    passes.push({
+      grounded: false,
+      models: candidateModels,
+      body: JSON.stringify({
+        ...withoutTools,
+        generationConfig: {
+          ...prevGenCfg,
+          responseMimeType: 'application/json',
+        },
+      }),
+    });
+  } else {
+    passes.push({
+      grounded: false,
+      models: candidateModels,
+      body: JSON.stringify(payload),
+    });
+  }
+
   let lastStatus = 502;
   let lastErrText = '';
 
-  for (let i = 0; i < candidateModels.length; i += 1) {
-    const model = candidateModels[i];
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      model
-    )}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body,
-    });
-    if (res.ok) {
-      return { ok: true, response: res, model };
-    }
-    lastStatus = res.status;
-    lastErrText = await res.text();
-    const isRetryable =
-      res.status === 404 ||
-      res.status === 429 ||
-      res.status === 500 ||
-      res.status === 502 ||
-      res.status === 503 ||
-      res.status === 504;
-    if (!isRetryable) break;
-    if (i < candidateModels.length - 1) {
-      await new Promise((resolve) => setTimeout(resolve, 450));
+  for (const pass of passes) {
+    for (let i = 0; i < pass.models.length; i += 1) {
+      const model = pass.models[i];
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        model
+      )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: pass.body,
+      });
+      if (res.ok) {
+        return { ok: true, response: res, model, grounded: pass.grounded };
+      }
+      lastStatus = res.status;
+      lastErrText = await res.text();
+      const isRetryable =
+        res.status === 400 ||
+        res.status === 404 ||
+        res.status === 429 ||
+        res.status === 500 ||
+        res.status === 502 ||
+        res.status === 503 ||
+        res.status === 504;
+      if (!isRetryable) {
+        return { ok: false, status: lastStatus, errorText: lastErrText };
+      }
+      if (i < pass.models.length - 1 && res.status === 503) {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      }
     }
   }
 

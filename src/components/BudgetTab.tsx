@@ -1,14 +1,20 @@
 import { useMemo, useState } from 'react';
 import {
   Award,
+  BedDouble,
   Check,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Circle,
+  Gift,
   Pencil,
   Plus,
+  ShoppingBag,
+  ShoppingCart,
   SlidersHorizontal,
+  Sparkles,
+  Ticket,
+  TrainFront,
+  UtensilsCrossed,
   X,
 } from 'lucide-react';
 import { formatCurrencyAmount, getCurrencyChipLabel } from '../data/currencies';
@@ -33,6 +39,35 @@ const ALL_CATEGORIES: ExpenseCategory[] = [
   'cadeaux',
   'extras',
 ];
+
+function ExpenseCategoryIcon({
+  category,
+  dimmed = false,
+}: {
+  category: ExpenseCategory;
+  dimmed?: boolean;
+}) {
+  const dimClass = dimmed ? 'opacity-50' : '';
+  switch (category) {
+    case 'logement':
+      return <BedDouble className={`h-3.5 w-3.5 stroke-[1.6] text-[#143B2B] ${dimClass}`} />;
+    case 'activites':
+      return <Ticket className={`h-3.5 w-3.5 stroke-[1.6] text-[#143B2B] ${dimClass}`} />;
+    case 'repas':
+      return <UtensilsCrossed className={`h-3.5 w-3.5 stroke-[1.6] text-[#B39258] ${dimClass}`} />;
+    case 'courses':
+      return <ShoppingCart className={`h-3.5 w-3.5 stroke-[1.6] text-[#3D594B] ${dimClass}`} />;
+    case 'transports':
+      return <TrainFront className={`h-3.5 w-3.5 stroke-[1.6] text-[#3D594B] ${dimClass}`} />;
+    case 'shopping':
+      return <ShoppingBag className={`h-3.5 w-3.5 stroke-[1.6] text-[#83662F] ${dimClass}`} />;
+    case 'cadeaux':
+      return <Gift className={`h-3.5 w-3.5 stroke-[1.6] text-[#7C2D36] ${dimClass}`} />;
+    case 'extras':
+    default:
+      return <Sparkles className={`h-3.5 w-3.5 stroke-[1.6] text-[#5F7067] ${dimClass}`} />;
+  }
+}
 
 export function BudgetTab() {
   const {
@@ -444,52 +479,90 @@ export function BudgetTab() {
               type="button"
               id={options?.keyPrefix ? undefined : `toggle-paid-${item.id}`}
               onClick={() => toggleExpensePaid(item.id)}
-              aria-label="Toggle paid"
-              className="mt-0.5 shrink-0 text-[#143B2B]"
+              aria-label={
+                item.paid
+                  ? lang === 'fr'
+                    ? 'Marquer comme prévue'
+                    : 'Mark as planned'
+                  : lang === 'fr'
+                    ? 'Marquer comme payée'
+                    : 'Mark as paid'
+              }
+              className={`relative mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition ${
+                item.paid
+                  ? 'border-[#E6EAE7] bg-[#F2F4F2]'
+                  : 'border-[#ECE7DE] bg-[#FAF8F4] hover:border-[#B39258]'
+              }`}
             >
-              {item.paid ? (
-                <CheckCircle2 className="h-4 w-4 fill-[#143B2B] text-[#FAF8F4]" />
-              ) : (
-                <Circle className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
+              <ExpenseCategoryIcon category={item.category} dimmed={item.paid} />
+              {item.paid && (
+                <span
+                  aria-label={t.budget.paid}
+                  className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center rounded-full bg-[#6E8579] text-[#FAF8F4] ring-[1.5px] ring-[#FDFCF9]"
+                >
+                  <Check className="h-2 w-2 stroke-[2.8]" />
+                </span>
               )}
             </button>
           ) : (
-            <span className="mt-0.5 shrink-0 text-[#143B2B]">
-              {item.paid ? (
-                <CheckCircle2 className="h-4 w-4 fill-[#143B2B] text-[#FAF8F4]" />
-              ) : (
-                <Circle className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
+            <span
+              className={`relative mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
+                item.paid
+                  ? 'border-[#E6EAE7] bg-[#F2F4F2]'
+                  : 'border-[#ECE7DE] bg-[#FAF8F4]'
+              }`}
+            >
+              <ExpenseCategoryIcon category={item.category} dimmed={item.paid} />
+              {item.paid && (
+                <span
+                  aria-label={t.budget.paid}
+                  className="absolute -bottom-0.5 -right-0.5 flex h-3 w-3 items-center justify-center rounded-full bg-[#6E8579] text-[#FAF8F4] ring-[1.5px] ring-[#FDFCF9]"
+                >
+                  <Check className="h-2 w-2 stroke-[2.8]" />
+                </span>
               )}
             </span>
           )}
 
           <div className="min-w-0">
             <p
-              className={`text-[13px] font-normal leading-snug text-[#143B2B] ${
-                item.paid ? 'line-through opacity-60' : ''
+              className={`text-[13px] font-normal leading-snug ${
+                item.paid ? 'text-[#8A9690]' : 'text-[#143B2B]'
               }`}
             >
               {item.title}
               {options?.isDistributed && (
-                <span className="ml-1 font-light tabular-nums text-[#5F7067]">
+                <span
+                  className={`ml-1 font-light tabular-nums ${
+                    item.paid ? 'text-[#A3AEA8]' : 'text-[#5F7067]'
+                  }`}
+                >
                   ({formatPrimary(item.amountGbp)})
                 </span>
               )}
             </p>
-            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-light text-[#5F7067]">
+            <div
+              className={`mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-light ${
+                item.paid ? 'text-[#A3AEA8]' : 'text-[#5F7067]'
+              }`}
+            >
               <span>{item.paid ? t.budget.paid : t.budget.plannedStatus}</span>
               {options?.showDay && <span>· {dayLabel}</span>}
               {options?.showCategory && (
                 <span>· {getCategoryLabel(item.category, lang, true)}</span>
               )}
               {item.paymentMethod && (
-                <span className="text-[#143B2B]">· {item.paymentMethod}</span>
+                <span className={item.paid ? 'text-[#8A9690]' : 'text-[#143B2B]'}>
+                  · {item.paymentMethod}
+                </span>
               )}
               {assignedLabel && (
-                <span className="text-[#83662F]">· {assignedLabel}</span>
+                <span className={item.paid ? 'text-[#A3AEA8]' : 'text-[#83662F]'}>
+                  · {assignedLabel}
+                </span>
               )}
               {item.isTowerHamletsBenefit && item.savedGbp && (
-                <span className="text-[#83662F]">
+                <span className={item.paid ? 'text-[#A3AEA8]' : 'text-[#83662F]'}>
                   · -{formatPrimary(Math.round(item.savedGbp))} TH
                 </span>
               )}
@@ -499,11 +572,19 @@ export function BudgetTab() {
 
         <div className="flex shrink-0 items-center gap-2">
           <div className="text-right tabular-nums">
-            <p className="text-[13px] font-medium text-[#143B2B]">
+            <p
+              className={`text-[13px] font-medium ${
+                item.paid ? 'text-[#8A9690]' : 'text-[#143B2B]'
+              }`}
+            >
               {formatPrimary(shownAmountGbp)}
             </p>
             {!sameCurrency && (
-              <p className="text-[10.5px] font-light text-[#5F7067]">
+              <p
+                className={`text-[10.5px] font-light ${
+                  item.paid ? 'text-[#A3AEA8]' : 'text-[#5F7067]'
+                }`}
+              >
                 {formatSecondary(shownAmountGbp)}
               </p>
             )}
@@ -516,7 +597,9 @@ export function BudgetTab() {
                 setModalDayId(item.dayId);
               }}
               aria-label="Edit expense"
-              className="p-1 text-[#5F7067]/70 hover:text-[#143B2B]"
+              className={`p-1 hover:text-[#143B2B] ${
+                item.paid ? 'text-[#A3AEA8]' : 'text-[#5F7067]/70'
+              }`}
             >
               <Pencil className="h-3.5 w-3.5 stroke-[1.5]" />
             </button>
@@ -1025,13 +1108,18 @@ export function BudgetTab() {
                 aria-expanded={isOpen}
                 className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left"
               >
-                <div className="min-w-0">
-                  <span className="font-editorial text-[19px] font-normal text-[#143B2B]">
-                    {group.title}
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#ECE7DE] bg-[#FAF8F4]">
+                    <ExpenseCategoryIcon category={group.id} />
                   </span>
-                  <span className="ml-2 text-[11px] font-light text-[#5F7067]">
-                    ({group.items.length})
-                  </span>
+                  <div className="min-w-0 truncate">
+                    <span className="font-editorial text-[19px] font-normal text-[#143B2B]">
+                      {group.title}
+                    </span>
+                    <span className="ml-2 text-[11px] font-light text-[#5F7067]">
+                      ({group.items.length})
+                    </span>
+                  </div>
                 </div>
 
                 <div className="flex shrink-0 items-center gap-2.5">

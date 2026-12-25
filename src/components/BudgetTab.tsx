@@ -1,20 +1,12 @@
 import { useMemo, useState } from 'react';
 import {
   Award,
-  BedDouble,
   Check,
   ChevronDown,
   ChevronUp,
-  Gift,
   Pencil,
   Plus,
-  ShoppingBag,
-  ShoppingCart,
   SlidersHorizontal,
-  Sparkles,
-  Ticket,
-  TrainFront,
-  UtensilsCrossed,
   X,
 } from 'lucide-react';
 import { formatCurrencyAmount, getCurrencyChipLabel } from '../data/currencies';
@@ -27,6 +19,7 @@ import {
   resolveExpensePeople,
 } from '../utils/expensePeople';
 import { parseStepStartMinutes } from '../utils/tripDay';
+import { ExpenseCategoryIcon } from './ExpenseCategoryIcon';
 import { ExpenseModal } from './ExpenseModal';
 
 const ALL_CATEGORIES: ExpenseCategory[] = [
@@ -39,35 +32,6 @@ const ALL_CATEGORIES: ExpenseCategory[] = [
   'cadeaux',
   'extras',
 ];
-
-function ExpenseCategoryIcon({
-  category,
-  dimmed = false,
-}: {
-  category: ExpenseCategory;
-  dimmed?: boolean;
-}) {
-  const dimClass = dimmed ? 'opacity-50' : '';
-  switch (category) {
-    case 'logement':
-      return <BedDouble className={`h-3.5 w-3.5 stroke-[1.6] text-[#143B2B] ${dimClass}`} />;
-    case 'activites':
-      return <Ticket className={`h-3.5 w-3.5 stroke-[1.6] text-[#143B2B] ${dimClass}`} />;
-    case 'repas':
-      return <UtensilsCrossed className={`h-3.5 w-3.5 stroke-[1.6] text-[#B39258] ${dimClass}`} />;
-    case 'courses':
-      return <ShoppingCart className={`h-3.5 w-3.5 stroke-[1.6] text-[#3D594B] ${dimClass}`} />;
-    case 'transports':
-      return <TrainFront className={`h-3.5 w-3.5 stroke-[1.6] text-[#3D594B] ${dimClass}`} />;
-    case 'shopping':
-      return <ShoppingBag className={`h-3.5 w-3.5 stroke-[1.6] text-[#83662F] ${dimClass}`} />;
-    case 'cadeaux':
-      return <Gift className={`h-3.5 w-3.5 stroke-[1.6] text-[#7C2D36] ${dimClass}`} />;
-    case 'extras':
-    default:
-      return <Sparkles className={`h-3.5 w-3.5 stroke-[1.6] text-[#5F7067] ${dimClass}`} />;
-  }
-}
 
 export function BudgetTab() {
   const {

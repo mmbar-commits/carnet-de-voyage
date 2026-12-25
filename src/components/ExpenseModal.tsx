@@ -16,6 +16,7 @@ import {
 } from '../utils/expensePeople';
 
 const LAST_PAYMENT_STORAGE_PREFIX = 'carnet-last-payment-method-v1';
+const LAST_EXPENSE_PREFS_PREFIX = 'carnet-last-expense-prefs-v1';
 
 const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   'repas',
@@ -28,48 +29,174 @@ const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   'extras',
 ];
 
-function loadLastPaymentMethod(
+interface LastExpensePrefs {
+  paymentMethod?: string;
+  category?: ExpenseCategory;
+  forAll?: boolean;
+  people?: string[];
+}
+
+function normalizeForMatch(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function isPaymentMethodOwnedByUser(
+  method: string,
+  owner: string | undefined,
+  userEmail: string | undefined,
+  knownPeople: string[]
+): boolean {
+  if (!userEmail) return false;
+  const emailLocal = normalizeForMatch(userEmail.split('@')[0] ?? '');
+  if (!emailLocal) return false;
+
+  if (owner) {
+    const normOwner = normalizeForMatch(owner);
+    if (normOwner.length >= 2) {
+      const ownerTokens = normOwner
+        .split(/[\s._-]+/)
+        .filter((tok) => tok.length >= 2);
+      if (
+        emailLocal.includes(normOwner) ||
+        ownerTokens.some((tok) => emailLocal.includes(tok))
+      ) {
+        return true;
+      }
+      return false;
+    }
+  }
+
+  const normMethod = normalizeForMatch(method);
+  const matchingPerson = knownPeople.find((p) => {
+    const np = normalizeForMatch(p);
+    return np.length >= 2 && emailLocal.includes(np);
+  });
+  if (matchingPerson) {
+    return normMethod.includes(normalizeForMatch(matchingPerson));
+  }
+  return false;
+}
+
+function readPrefsKey(key: string): LastExpensePrefs | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as LastExpensePrefs;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function loadLastExpensePrefs(
   userId: string | undefined,
   tripId: string | null,
-  availableMethods: string[]
-): string {
-  if (typeof window === 'undefined') return '';
+  availableMethods: string[],
+  validPeople: string[]
+): LastExpensePrefs {
+  if (typeof window === 'undefined') return {};
+  const userKey = userId ?? 'anon';
+  const tripPrefs = tripId
+    ? readPrefsKey(`${LAST_EXPENSE_PREFS_PREFIX}:${userKey}:${tripId}`)
+    : null;
+  const userPrefs = readPrefsKey(`${LAST_EXPENSE_PREFS_PREFIX}:${userKey}`);
+
+  const result: LastExpensePrefs = {};
+
+  // Payment method: trip pref -> user pref -> legacy key
+  const candidateMethods: Array<string | undefined> = [
+    tripPrefs?.paymentMethod,
+    userPrefs?.paymentMethod,
+  ];
+  try {
+    if (tripId) {
+      candidateMethods.push(
+        window.localStorage.getItem(
+          `${LAST_PAYMENT_STORAGE_PREFIX}:${userKey}:${tripId}`
+        ) ?? undefined
+      );
+    }
+    candidateMethods.push(
+      window.localStorage.getItem(`${LAST_PAYMENT_STORAGE_PREFIX}:${userKey}`) ??
+        undefined
+    );
+  } catch {
+    // Ignore storage errors
+  }
+  const foundMethod = candidateMethods.find(
+    (m): m is string => Boolean(m && availableMethods.includes(m))
+  );
+  if (foundMethod) {
+    result.paymentMethod = foundMethod;
+  }
+
+  // Category: trip pref -> user pref
+  const candidateCategory = tripPrefs?.category ?? userPrefs?.category;
+  if (candidateCategory && EXPENSE_CATEGORIES.includes(candidateCategory)) {
+    result.category = candidateCategory;
+  }
+
+  // Travelers: trip pref first (people are trip-specific), then user pref filtered by validPeople
+  const travelerSource =
+    tripPrefs && (tripPrefs.forAll !== undefined || tripPrefs.people !== undefined)
+      ? tripPrefs
+      : userPrefs;
+  if (travelerSource) {
+    if (travelerSource.forAll) {
+      result.forAll = true;
+      result.people = [];
+    } else if (Array.isArray(travelerSource.people)) {
+      const validSet = new Set(validPeople);
+      const filtered = travelerSource.people.filter((p) => validSet.has(p));
+      if (filtered.length > 0) {
+        result.forAll = false;
+        result.people = filtered;
+      }
+    }
+  }
+
+  return result;
+}
+
+function saveLastExpensePrefs(
+  userId: string | undefined,
+  tripId: string | null,
+  update: LastExpensePrefs
+): void {
+  if (typeof window === 'undefined') return;
   const userKey = userId ?? 'anon';
   const keys = [
-    ...(tripId ? [`${LAST_PAYMENT_STORAGE_PREFIX}:${userKey}:${tripId}`] : []),
-    `${LAST_PAYMENT_STORAGE_PREFIX}:${userKey}`,
+    ...(tripId ? [`${LAST_EXPENSE_PREFS_PREFIX}:${userKey}:${tripId}`] : []),
+    `${LAST_EXPENSE_PREFS_PREFIX}:${userKey}`,
   ];
   try {
     for (const key of keys) {
-      const saved = window.localStorage.getItem(key);
-      if (saved && availableMethods.includes(saved)) {
-        return saved;
-      }
+      const existing = readPrefsKey(key) ?? {};
+      const merged: LastExpensePrefs = {
+        ...existing,
+        category: update.category ?? existing.category,
+        forAll: update.forAll,
+        people: update.people,
+        paymentMethod: update.paymentMethod || existing.paymentMethod,
+      };
+      window.localStorage.setItem(key, JSON.stringify(merged));
     }
-  } catch {
-    // Ignore storage access errors
-  }
-  return '';
-}
-
-function saveLastPaymentMethod(
-  userId: string | undefined,
-  tripId: string | null,
-  method: string
-): void {
-  if (typeof window === 'undefined' || !method) return;
-  const userKey = userId ?? 'anon';
-  try {
-    if (tripId) {
+    if (update.paymentMethod) {
+      if (tripId) {
+        window.localStorage.setItem(
+          `${LAST_PAYMENT_STORAGE_PREFIX}:${userKey}:${tripId}`,
+          update.paymentMethod
+        );
+      }
       window.localStorage.setItem(
-        `${LAST_PAYMENT_STORAGE_PREFIX}:${userKey}:${tripId}`,
-        method
+        `${LAST_PAYMENT_STORAGE_PREFIX}:${userKey}`,
+        update.paymentMethod
       );
     }
-    window.localStorage.setItem(
-      `${LAST_PAYMENT_STORAGE_PREFIX}:${userKey}`,
-      method
-    );
   } catch {
     // Ignore storage access errors
   }
@@ -118,6 +245,31 @@ export function ExpenseModal({
       ? state.rates.madPerGbp
       : getApproxRate(tripCurrency, homeCurrency);
 
+  const individualTravelers = useMemo(
+    () => getIndividualTravelers(state.people),
+    [state.people]
+  );
+
+  const allSelectablePeople = useMemo(
+    () => [...individualTravelers, ...(state.externalPeople ?? [])],
+    [individualTravelers, state.externalPeople]
+  );
+
+  const savedPrefs = useMemo(
+    () =>
+      initialExpense
+        ? {}
+        : loadLastExpensePrefs(
+            authUser?.id,
+            activeTripId,
+            state.paymentMethods,
+            allSelectablePeople
+          ),
+    // Read once on mount for new expenses
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
   const [inputCurrency, setInputCurrency] = useState<'trip' | 'home'>('trip');
   const activeCurrencyCode =
     !sameCurrency && inputCurrency === 'home' ? homeCurrency : tripCurrency;
@@ -129,23 +281,28 @@ export function ExpenseModal({
 
   const initialAssigned = initialExpense
     ? resolveExpensePeople(initialExpense)
-    : {
-        forAll: defaultForAll ?? false,
-        people: defaultForAll ? [] : (defaultPeople ?? []),
-      };
+    : savedPrefs.forAll !== undefined
+      ? {
+          forAll: savedPrefs.forAll,
+          people: savedPrefs.forAll ? [] : (savedPrefs.people ?? []),
+        }
+      : {
+          forAll: defaultForAll ?? false,
+          people: defaultForAll ? [] : (defaultPeople ?? []),
+        };
 
   const [dayId, setDayId] = useState(initialExpense?.dayId ?? defaultDayId);
   const [title, setTitle] = useState(initialExpense?.title ?? defaultTitle ?? '');
   const [category, setCategory] = useState<ExpenseCategory>(
-    initialExpense?.category ?? defaultCategory ?? 'repas'
+    initialExpense?.category ?? savedPrefs.category ?? defaultCategory ?? 'repas'
   );
   const [amountGbp, setAmountGbp] = useState(
     initialExpense ? String(initialExpense.amountGbp) : ''
   );
-  const [paymentMethod, setPaymentMethod] = useState(() =>
+  const [paymentMethod, setPaymentMethod] = useState(
     initialExpense
       ? (initialExpense.paymentMethod ?? '')
-      : loadLastPaymentMethod(authUser?.id, activeTripId, state.paymentMethods)
+      : (savedPrefs.paymentMethod ?? '')
   );
   const [forAll, setForAll] = useState(initialAssigned.forAll);
   const [selectedPeople, setSelectedPeople] = useState<string[]>(
@@ -156,6 +313,7 @@ export function ExpenseModal({
 
   const activeCategoryBtnRef = useRef<HTMLButtonElement | null>(null);
   const activePaymentBtnRef = useRef<HTMLButtonElement | null>(null);
+  const activeTravelerBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     activeCategoryBtnRef.current?.scrollIntoView({
@@ -166,12 +324,11 @@ export function ExpenseModal({
       inline: 'center',
       block: 'nearest',
     });
+    activeTravelerBtnRef.current?.scrollIntoView({
+      inline: 'center',
+      block: 'nearest',
+    });
   }, []);
-
-  const individualTravelers = useMemo(
-    () => getIndividualTravelers(state.people),
-    [state.people]
-  );
 
   const parsedAmount = Number(amountGbp.replace(',', '.'));
   const hasValidAmount =
@@ -190,10 +347,36 @@ export function ExpenseModal({
     );
   };
 
-  const paymentOptions =
-    paymentMethod && !state.paymentMethods.includes(paymentMethod)
-      ? [...state.paymentMethods, paymentMethod]
-      : state.paymentMethods;
+  const paymentOptions = useMemo(() => {
+    const base =
+      paymentMethod && !state.paymentMethods.includes(paymentMethod)
+        ? [...state.paymentMethods, paymentMethod]
+        : state.paymentMethods;
+    const owners = state.paymentMethodOwners ?? {};
+    const userOwned: string[] = [];
+    const others: string[] = [];
+    for (const method of base) {
+      if (
+        isPaymentMethodOwnedByUser(
+          method,
+          owners[method],
+          authUser?.email,
+          allSelectablePeople
+        )
+      ) {
+        userOwned.push(method);
+      } else {
+        others.push(method);
+      }
+    }
+    return [...userOwned, ...others];
+  }, [
+    paymentMethod,
+    state.paymentMethods,
+    state.paymentMethodOwners,
+    authUser?.email,
+    allSelectablePeople,
+  ]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -204,9 +387,12 @@ export function ExpenseModal({
       !sameCurrency && inputCurrency === 'home' ? numeric / homePerTrip : numeric;
     const cleanPeople = forAll ? [] : selectedPeople.filter(Boolean);
 
-    if (paymentMethod) {
-      saveLastPaymentMethod(authUser?.id, activeTripId, paymentMethod);
-    }
+    saveLastExpensePrefs(authUser?.id, activeTripId, {
+      paymentMethod: paymentMethod || undefined,
+      category,
+      forAll,
+      people: cleanPeople,
+    });
 
     onSave({
       dayId,
@@ -408,20 +594,6 @@ export function ExpenseModal({
               aria-label={t.budget.paymentField}
               className="no-scrollbar flex flex-nowrap gap-1.5 overflow-x-auto rounded-xl border border-[#ECE7DE] bg-white p-2"
             >
-              <button
-                ref={paymentMethod === '' ? activePaymentBtnRef : undefined}
-                type="button"
-                role="radio"
-                aria-checked={paymentMethod === ''}
-                onClick={() => setPaymentMethod('')}
-                className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11.5px] transition ${
-                  paymentMethod === ''
-                    ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
-                    : 'border border-[#ECE7DE] bg-[#FAF8F4] font-light text-[#5F7067]'
-                }`}
-              >
-                {t.budget.unspecified}
-              </button>
               {paymentOptions.map((method) => {
                 const active = paymentMethod === method;
                 const owner = state.paymentMethodOwners?.[method];
@@ -447,6 +619,20 @@ export function ExpenseModal({
                   </button>
                 );
               })}
+              <button
+                ref={paymentMethod === '' ? activePaymentBtnRef : undefined}
+                type="button"
+                role="radio"
+                aria-checked={paymentMethod === ''}
+                onClick={() => setPaymentMethod('')}
+                className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11.5px] transition ${
+                  paymentMethod === ''
+                    ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
+                    : 'border border-[#ECE7DE] bg-[#FAF8F4] font-light text-[#5F7067]'
+                }`}
+              >
+                {t.budget.unspecified}
+              </button>
             </div>
           </div>
 
@@ -456,6 +642,7 @@ export function ExpenseModal({
             </span>
             <div className="no-scrollbar flex flex-nowrap gap-1.5 overflow-x-auto rounded-xl border border-[#ECE7DE] bg-white p-2">
               <button
+                ref={forAll ? activeTravelerBtnRef : undefined}
                 type="button"
                 onClick={() => {
                   setForAll((v) => !v);
@@ -471,9 +658,11 @@ export function ExpenseModal({
               </button>
               {individualTravelers.map((p) => {
                 const active = !forAll && selectedPeople.includes(p);
+                const isFirstSelected = !forAll && selectedPeople[0] === p;
                 return (
                   <button
                     key={p}
+                    ref={isFirstSelected ? activeTravelerBtnRef : undefined}
                     type="button"
                     onClick={() => togglePersonChip(p)}
                     className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[11.5px] transition ${
@@ -488,9 +677,11 @@ export function ExpenseModal({
               })}
               {(state.externalPeople ?? []).map((p) => {
                 const active = !forAll && selectedPeople.includes(p);
+                const isFirstSelected = !forAll && selectedPeople[0] === p;
                 return (
                   <button
                     key={`ext-${p}`}
+                    ref={isFirstSelected ? activeTravelerBtnRef : undefined}
                     type="button"
                     onClick={() => togglePersonChip(p)}
                     title={lang === 'fr' ? 'Hors voyage' : 'Non-traveler'}

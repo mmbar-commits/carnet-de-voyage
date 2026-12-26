@@ -771,7 +771,17 @@ export async function generateAiJournalRemote(
   });
 
   if (error) {
-    const rawMsg = error.message || '';
+    let serverMsg = '';
+    const ctx = (error as { context?: Response }).context;
+    if (ctx && typeof ctx.json === 'function') {
+      try {
+        const errBody = (await ctx.json()) as { message?: string; error?: string };
+        serverMsg = errBody.message || errBody.error || '';
+      } catch {
+        // ignore JSON parse failure
+      }
+    }
+    const rawMsg = serverMsg || error.message || '';
     const lower = rawMsg.toLowerCase();
     if (
       lower.includes('failed to send a request') ||

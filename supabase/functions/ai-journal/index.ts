@@ -233,6 +233,7 @@ Deno.serve(async (req: Request) => {
     });
 
     let geminiRes: Response | null = null;
+    let usedModel = primaryModel;
     let lastStatus = 502;
     let lastErrText = '';
 
@@ -250,6 +251,7 @@ Deno.serve(async (req: Request) => {
       );
       if (res.ok) {
         geminiRes = res;
+        usedModel = m;
         break;
       }
       lastStatus = res.status;
@@ -325,7 +327,7 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'Incomplete journal output from Gemini' }, 502);
     }
 
-    return jsonResponse({ journal, model }, 200);
+    return jsonResponse({ journal, model: usedModel }, 200);
   } catch (err: unknown) {
     return jsonResponse(
       {

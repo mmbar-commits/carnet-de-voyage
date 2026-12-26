@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Award,
   Check,
@@ -18,7 +18,10 @@ import {
   getIndividualTravelers,
   resolveExpensePeople,
 } from '../utils/expensePeople';
-import { parseStepStartMinutes } from '../utils/tripDay';
+import {
+  getDefaultDayIdForTrip,
+  parseStepStartMinutes,
+} from '../utils/tripDay';
 import { ExpenseCategoryIcon } from './ExpenseCategoryIcon';
 import { ExpenseModal } from './ExpenseModal';
 
@@ -83,6 +86,35 @@ export function BudgetTab() {
   const [editingExpense, setEditingExpense] = useState<Expense | undefined>(
     undefined
   );
+
+  useEffect(() => {
+    const onTabReclick = (e: Event) => {
+      const detail = (e as CustomEvent<{ tab?: string }>).detail;
+      if (detail?.tab !== 'budget' || days.length === 0) return;
+      const targetDayId = getDefaultDayIdForTrip(days, state.meta.timezone);
+      setCategoryFilter('all');
+      setExpandedDays((prev) => ({ ...prev, [targetDayId]: true }));
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          const el = document.getElementById(`budget-group-${targetDayId}`);
+          const container = document.getElementById('app-scroll-container');
+          if (el && container) {
+            const containerRect = container.getBoundingClientRect();
+            const elRect = el.getBoundingClientRect();
+            const top = Math.max(
+              0,
+              container.scrollTop + (elRect.top - containerRect.top) - 12
+            );
+            container.scrollTo({ top, behavior: 'smooth' });
+          } else {
+            el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        });
+      });
+    };
+    window.addEventListener('carnet:tab-reclick', onTabReclick);
+    return () => window.removeEventListener('carnet:tab-reclick', onTabReclick);
+  }, [days, state.meta.timezone]);
 
   const { madPerGbp, eurPerGbp } = state.rates;
   const { tripCurrency, homeCurrency } = state.currencies;

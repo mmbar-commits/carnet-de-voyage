@@ -15,7 +15,10 @@ import { isValidTransportMode } from '../data/transports';
 import { getBookingLabel, getDayLabel, UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
 import type { TransportMode, TripStep } from '../types/trip';
-import { getTodayIsoInTimezone } from '../utils/tripDay';
+import {
+  getDefaultDayIdForTrip,
+  getTodayIsoInTimezone,
+} from '../utils/tripDay';
 import { DaySelector } from './DaySelector';
 import { StepCard } from './StepCard';
 import { StepModal } from './StepModal';
@@ -113,6 +116,8 @@ export function PlanningTab() {
     [setSelectedDayId]
   );
 
+  const pendingOverviewDayIdRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (viewMode !== 'overview' || days.length === 0) return;
 
@@ -138,6 +143,7 @@ export function PlanningTab() {
         const lastEl = overviewDayRefs.current[lastDay.id];
         if (lastEl && lastEl.getBoundingClientRect().top < containerRect.bottom) {
           setOverviewActiveDayId((prev) => (prev === lastDay.id ? prev : lastDay.id));
+          setSelectedDayId(lastDay.id);
           return;
         }
       }
@@ -154,6 +160,7 @@ export function PlanningTab() {
       }
 
       setOverviewActiveDayId((prev) => (prev === activeId ? prev : activeId));
+      setSelectedDayId(activeId);
     };
 
     const handleScroll = () => {
@@ -161,12 +168,27 @@ export function PlanningTab() {
       rafId = window.requestAnimationFrame(computeActiveDay);
     };
 
-    const hasToday = days.some((d) => d.id === todayIso);
-    if (hasToday) {
-      setOverviewActiveDayId(todayIso);
+    const pendingDay = pendingOverviewDayIdRef.current;
+    pendingOverviewDayIdRef.current = null;
+    const initialTargetDayId =
+      pendingDay && days.some((d) => d.id === pendingDay)
+        ? pendingDay
+        : selectedDayId && days.some((d) => d.id === selectedDayId)
+          ? selectedDayId
+          : days.some((d) => d.id === todayIso)
+            ? todayIso
+            : null;
+
+    if (initialTargetDayId && initialTargetDayId !== days[0].id) {
+      setOverviewActiveDayId(initialTargetDayId);
       programmaticScrollUntilRef.current = Date.now() + 250;
       initialScrollRafId = window.requestAnimationFrame(() => {
-        scrollToOverviewDay(todayIso, 'auto');
+        scrollToOverviewDay(initialTargetDayId, pendingDay ? 'smooth' : 'auto');
+      });
+    } else if (pendingDay && initialTargetDayId) {
+      setOverviewActiveDayId(initialTargetDayId);
+      initialScrollRafId = window.requestAnimationFrame(() => {
+        scrollToOverviewDay(initialTargetDayId, 'smooth');
       });
     } else {
       computeActiveDay();
@@ -178,7 +200,26 @@ export function PlanningTab() {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       if (initialScrollRafId !== null) window.cancelAnimationFrame(initialScrollRafId);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewMode, days, todayIso, scrollToOverviewDay]);
+
+  useEffect(() => {
+    const onTabReclick = (e: Event) => {
+      const detail = (e as CustomEvent<{ tab?: string }>).detail;
+      if (detail?.tab !== 'planning' || days.length === 0) return;
+      const targetDayId = getDefaultDayIdForTrip(days, state.meta.timezone);
+      if (viewMode === 'overview') {
+        scrollToOverviewDay(targetDayId, 'smooth');
+      } else {
+        pendingOverviewDayIdRef.current = targetDayId;
+        setSelectedDayId(targetDayId);
+        setOverviewActiveDayId(targetDayId);
+        setViewMode('overview');
+      }
+    };
+    window.addEventListener('carnet:tab-reclick', onTabReclick);
+    return () => window.removeEventListener('carnet:tab-reclick', onTabReclick);
+  }, [days, state.meta.timezone, viewMode, scrollToOverviewDay, setSelectedDayId, setViewMode]);
 
   const pendingScrollStepIdRef = useRef<string | null>(null);
 

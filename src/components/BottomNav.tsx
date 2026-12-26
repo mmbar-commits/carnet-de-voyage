@@ -36,6 +36,20 @@ export function BottomNav() {
               id={`nav-tab-${id}`}
               type="button"
               onClick={() => {
+                if (isActive) {
+                  window.dispatchEvent(
+                    new CustomEvent('carnet:tab-reclick', {
+                      detail: { tab: id },
+                    })
+                  );
+                  if (id === 'activites' || id === 'infos') {
+                    document
+                      .getElementById('app-scroll-container')
+                      ?.scrollTo({ top: 0, behavior: 'smooth' });
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }
+                  return;
+                }
                 setActiveTab(id);
                 document.getElementById('app-scroll-container')?.scrollTo({ top: 0 });
                 window.scrollTo({ top: 0 });

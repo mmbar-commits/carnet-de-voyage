@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   CalendarDays,
@@ -16,6 +16,7 @@ import { JOURNAL_CONTENT } from '../data/journal';
 import { getDayLabel, UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
 import type { DayRoute } from '../types/trip';
+import { getDefaultDayIdForTrip } from '../utils/tripDay';
 import { DayRouteMap } from './DayRouteMap';
 import { DaySelector } from './DaySelector';
 import { WeatherStrip } from './WeatherBadge';
@@ -47,6 +48,7 @@ export function CarnetTab() {
     lang,
     days,
     selectedDayId,
+    setSelectedDayId,
     state,
     updateMemory,
     generateDayJournal,
@@ -58,6 +60,21 @@ export function CarnetTab() {
   const [justSaved, setJustSaved] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onTabReclick = (e: Event) => {
+      const detail = (e as CustomEvent<{ tab?: string }>).detail;
+      if (detail?.tab !== 'carnet' || days.length === 0) return;
+      const targetDayId = getDefaultDayIdForTrip(days, state.meta.timezone);
+      setSelectedDayId(targetDayId);
+      document
+        .getElementById('app-scroll-container')
+        ?.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    window.addEventListener('carnet:tab-reclick', onTabReclick);
+    return () => window.removeEventListener('carnet:tab-reclick', onTabReclick);
+  }, [days, state.meta.timezone, setSelectedDayId]);
 
   const t = UI_TEXT[lang];
   const day = days.find((d) => d.id === selectedDayId) ?? days[0];

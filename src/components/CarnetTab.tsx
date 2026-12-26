@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CalendarDays,
@@ -117,17 +117,106 @@ export function CarnetTab() {
     };
   }, [hasCoords, state.meta.destination, state.meta.lat, state.meta.lng]);
 
+  const [localNote, setLocalNote] = useState(memoryText);
+  const localNoteRef = useRef(localNote);
+  localNoteRef.current = localNote;
+  const activeDayIdRef = useRef(day.id);
+  const dirtyRef = useRef(false);
+  const saveDebounceRef = useRef<number | null>(null);
+  const savedBadgeTimerRef = useRef<number | null>(null);
+
+  const triggerSavedBadge = useCallback(() => {
+    setJustSaved(true);
+    if (savedBadgeTimerRef.current !== null) {
+      window.clearTimeout(savedBadgeTimerRef.current);
+    }
+    savedBadgeTimerRef.current = window.setTimeout(() => {
+      setJustSaved(false);
+      savedBadgeTimerRef.current = null;
+    }, 1600);
+  }, []);
+
+  const flushPendingSave = useCallback(() => {
+    if (saveDebounceRef.current !== null) {
+      window.clearTimeout(saveDebounceRef.current);
+      saveDebounceRef.current = null;
+    }
+    if (dirtyRef.current && canEdit) {
+      dirtyRef.current = false;
+      updateMemory(activeDayIdRef.current, localNoteRef.current);
+      triggerSavedBadge();
+    }
+  }, [canEdit, triggerSavedBadge, updateMemory]);
+
+  // Flush previous day's unsaved draft when switching days, then load new day's note
+  useEffect(() => {
+    if (activeDayIdRef.current !== day.id) {
+      flushPendingSave();
+      activeDayIdRef.current = day.id;
+      setLocalNote(memoryText);
+      localNoteRef.current = memoryText;
+      dirtyRef.current = false;
+    }
+  }, [day.id, memoryText, flushPendingSave]);
+
+  // Sync external updates (e.g. realtime from another member) when not actively typing
+  useEffect(() => {
+    if (!dirtyRef.current && memoryText !== localNoteRef.current) {
+      setLocalNote(memoryText);
+      localNoteRef.current = memoryText;
+    }
+  }, [memoryText]);
+
+  // Flush any pending save on unmount
+  useEffect(() => {
+    return () => {
+      if (saveDebounceRef.current !== null) {
+        window.clearTimeout(saveDebounceRef.current);
+        saveDebounceRef.current = null;
+      }
+      if (savedBadgeTimerRef.current !== null) {
+        window.clearTimeout(savedBadgeTimerRef.current);
+        savedBadgeTimerRef.current = null;
+      }
+      if (dirtyRef.current && canEdit) {
+        dirtyRef.current = false;
+        updateMemory(activeDayIdRef.current, localNoteRef.current);
+      }
+    };
+  }, [canEdit, updateMemory]);
+
   const handleNoteChange = (nextVal: string) => {
     if (!canEdit) return;
-    updateMemory(day.id, nextVal);
-    setJustSaved(true);
-    window.setTimeout(() => setJustSaved(false), 1600);
+    setLocalNote(nextVal);
+    localNoteRef.current = nextVal;
+    dirtyRef.current = true;
+    if (saveDebounceRef.current !== null) {
+      window.clearTimeout(saveDebounceRef.current);
+    }
+    const targetDayId = day.id;
+    saveDebounceRef.current = window.setTimeout(() => {
+      saveDebounceRef.current = null;
+      if (!dirtyRef.current) return;
+      dirtyRef.current = false;
+      updateMemory(targetDayId, localNoteRef.current);
+      triggerSavedBadge();
+    }, 700);
   };
 
   const appendPrompt = (prompt: string) => {
     if (!canEdit) return;
-    const prefix = memoryText.trim().length > 0 ? `${memoryText.trimEnd()}\n` : '';
-    handleNoteChange(`${prefix}${prompt}`);
+    const current = localNoteRef.current;
+    const prefix = current.trim().length > 0 ? `${current.trimEnd()}\n` : '';
+    const nextVal = `${prefix}${prompt}`;
+    setLocalNote(nextVal);
+    localNoteRef.current = nextVal;
+    dirtyRef.current = false;
+    if (saveDebounceRef.current !== null) {
+      window.clearTimeout(saveDebounceRef.current);
+      saveDebounceRef.current = null;
+    }
+    updateMemory(day.id, nextVal);
+    triggerSavedBadge();
   };
 
   const handleGenerateAi = async () => {
@@ -433,12 +522,13 @@ export function CarnetTab() {
           </label>
           <textarea
             id="carnet-memory-textarea"
-            rows={4}
+            rows={5}
             readOnly={!canEdit}
-            value={memoryText}
+            value={localNote}
             onChange={(e) => handleNoteChange(e.target.value)}
+            onBlur={flushPendingSave}
             placeholder={canEdit ? t.journal.placeholder : ''}
-            className="notebook-paper font-hand mt-3 w-full resize-y rounded-2xl border border-[#ECE7DE] px-4 py-2 text-[13.5px] font-light text-[#143B2B] placeholder:text-[#5F7067]/45 focus:border-[#143B2B] focus:outline-none"
+            className="notebook-paper font-hand mt-3 w-full resize-none rounded-2xl border border-[#ECE7DE] px-4 py-2 text-[15px] font-light text-[#143B2B] placeholder:text-[#5F7067]/45 focus:border-[#143B2B] focus:outline-none"
           />
         </div>
       )}

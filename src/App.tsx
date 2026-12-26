@@ -202,7 +202,7 @@ function TripShell() {
       <Header />
       <main
         id="app-scroll-container"
-        className="relative z-0 isolate min-h-0 flex-1 overflow-y-auto overscroll-y-contain"
+        className="relative z-0 isolate min-h-0 flex-1 overflow-y-auto overscroll-y-contain [overflow-anchor:none]"
       >
         <div className="mx-auto max-w-md px-5 pt-1 pb-10">
           {activeTab === 'planning' && <PlanningTab />}

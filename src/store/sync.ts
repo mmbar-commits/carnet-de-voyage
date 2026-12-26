@@ -29,7 +29,7 @@ export function isSupabaseConfigured(): boolean {
   return Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 }
 
-async function getSupabaseClient(): Promise<SupabaseClient | null> {
+export async function getSupabaseClient(): Promise<SupabaseClient | null> {
   if (!isSupabaseConfigured()) return null;
   if (!cachedClient) {
     const { createClient } = await import('@supabase/supabase-js');

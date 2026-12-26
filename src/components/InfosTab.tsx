@@ -68,6 +68,13 @@ import {
   type RegisteredPushUser,
 } from '../store/sync';
 
+import {
+  checkGooglePlacesStatusRemote,
+  getPlaceSearchProvider,
+  setPlaceSearchProvider,
+  type PlaceSearchProvider,
+} from '../utils/placeSearch';
+
 const DEVELOPER_EMAILS: string[] = String(
   import.meta.env.VITE_DEVELOPER_EMAIL ?? ''
 )
@@ -102,6 +109,7 @@ type SectionKey =
   | 'share'
   | 'account'
   | 'language'
+  | 'places'
   | 'notifications'
   | 'pwa';
 
@@ -220,9 +228,32 @@ export function InfosTab() {
     share: false,
     account: false,
     language: false,
+    places: false,
     notifications: false,
     pwa: false,
   });
+
+  const [placeProvider, setPlaceProviderState] = useState<PlaceSearchProvider>(() =>
+    getPlaceSearchProvider(authUser?.id)
+  );
+  const [googlePlacesConfigured, setGooglePlacesConfigured] = useState<
+    boolean | null
+  >(null);
+
+  useEffect(() => {
+    setPlaceProviderState(getPlaceSearchProvider(authUser?.id));
+  }, [authUser?.id]);
+
+  useEffect(() => {
+    if (!openSections.places || placeProvider !== 'google') return;
+    let active = true;
+    void checkGooglePlacesStatusRemote().then((res) => {
+      if (active) setGooglePlacesConfigured(res.googleConfigured);
+    });
+    return () => {
+      active = false;
+    };
+  }, [openSections.places, placeProvider]);
 
   const [copiedAddress, setCopiedAddress] = useState(false);
   const [copiedTripCode, setCopiedTripCode] = useState(false);
@@ -3103,6 +3134,112 @@ export function InfosTab() {
                 )}
                 <p>{t.infos.languageContentNote}</p>
               </div>
+            </div>
+          )}
+        </article>
+
+        {/* 2b. Recherche de lieux (autocomplétion des étapes) */}
+        <article className="ivy-card overflow-hidden rounded-2xl">
+          <button
+            type="button"
+            id="infos-toggle-places"
+            onClick={() => toggleSection('places')}
+            className="flex w-full items-center justify-between gap-2 px-4 py-3.5 text-left"
+          >
+            <div className="flex items-center gap-2.5">
+              <MapPin className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
+              <h3 className="font-editorial text-[21px] font-normal text-[#143B2B]">
+                {lang === 'fr' ? 'Recherche de lieux' : 'Place autocomplete'}
+              </h3>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-light text-[#5F7067]">
+                {placeProvider === 'google' ? 'Google Maps' : 'OpenStreetMap'}
+              </span>
+              {openSections.places ? (
+                <ChevronUp className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
+              ) : (
+                <ChevronDown className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
+              )}
+            </div>
+          </button>
+
+          {openSections.places && (
+            <div className="space-y-3 border-t border-[#F2EDE4] px-4 py-3.5 text-[12.5px] font-light text-[#5F7067]">
+              <p className="leading-relaxed">
+                {lang === 'fr'
+                  ? 'Choisissez la source utilisée pour suggérer des lieux et activités lorsque vous saisissez une étape.'
+                  : 'Choose which provider suggests real places and activities when adding or editing a step.'}
+              </p>
+
+              <div
+                role="group"
+                aria-label={lang === 'fr' ? 'Source de recherche de lieux' : 'Place search provider'}
+                className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] p-1"
+              >
+                {(
+                  [
+                    {
+                      value: 'osm',
+                      label:
+                        lang === 'fr'
+                          ? 'OpenStreetMap (Gratuit)'
+                          : 'OpenStreetMap (Free)',
+                    },
+                    {
+                      value: 'google',
+                      label: 'Google Maps (Places)',
+                    },
+                  ] as { value: PlaceSearchProvider; label: string }[]
+                ).map((opt) => {
+                  const active = placeProvider === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      id={`place-provider-${opt.value}`}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setPlaceProviderState(opt.value);
+                        setPlaceSearchProvider(opt.value, authUser?.id);
+                      }}
+                      className={`rounded-lg px-2.5 py-2 text-[12px] transition ${
+                        active
+                          ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
+                          : 'bg-transparent font-light text-[#5F7067] hover:bg-[#ECE7DE]/60 hover:text-[#143B2B]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {placeProvider === 'osm' ? (
+                <p className="text-[11.5px] font-light leading-relaxed text-[#5F7067]">
+                  {lang === 'fr'
+                    ? '✓ Actif immédiatement (Photon / OpenStreetMap), 100 % gratuit et centré sur la destination du voyage.'
+                    : '✓ Ready immediately (Photon / OpenStreetMap), 100% free and biased to your trip destination.'}
+                </p>
+              ) : googlePlacesConfigured === true ? (
+                <p className="text-[11.5px] font-normal leading-relaxed text-[#143B2B]">
+                  {lang === 'fr'
+                    ? '✓ Google Places API est actif via Supabase.'
+                    : '✓ Google Places API is active via Supabase.'}
+                </p>
+              ) : googlePlacesConfigured === false ? (
+                <p className="rounded-xl border border-[#B39258]/40 bg-[#F8F3E9] px-3 py-2 text-[11.5px] font-light leading-relaxed text-[#83662F]">
+                  {lang === 'fr'
+                    ? 'Clé GOOGLE_PLACES_API_KEY non encore configurée dans Supabase → Edge Functions → Secrets. En attendant, OpenStreetMap prend automatiquement le relais.'
+                    : 'GOOGLE_PLACES_API_KEY is not yet configured in Supabase → Edge Functions → Secrets. OpenStreetMap is used automatically as fallback in the meantime.'}
+                </p>
+              ) : (
+                <p className="text-[11.5px] font-light text-[#5F7067]">
+                  {lang === 'fr'
+                    ? 'Vérification de la configuration Google Places…'
+                    : 'Checking Google Places configuration…'}
+                </p>
+              )}
             </div>
           )}
         </article>

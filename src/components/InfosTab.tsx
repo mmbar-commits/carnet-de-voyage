@@ -34,6 +34,7 @@ import {
   Upload,
   User,
   Users,
+  Wrench,
   X,
 } from 'lucide-react';
 import {
@@ -69,9 +70,9 @@ import {
 } from '../store/sync';
 
 import {
-  checkGooglePlacesStatusRemote,
-  getPlaceSearchProvider,
-  setPlaceSearchProvider,
+  fetchGlobalPlaceSearchSettings,
+  getCachedPlaceSearchProvider,
+  setGlobalPlaceSearchProviderRemote,
   type PlaceSearchProvider,
 } from '../utils/placeSearch';
 
@@ -109,9 +110,9 @@ type SectionKey =
   | 'share'
   | 'account'
   | 'language'
-  | 'places'
   | 'notifications'
-  | 'pwa';
+  | 'pwa'
+  | 'developer';
 
 type DevicePlatform = 'iphone' | 'ipad' | 'android' | 'desktop';
 
@@ -228,32 +229,71 @@ export function InfosTab() {
     share: false,
     account: false,
     language: false,
-    places: false,
     notifications: false,
     pwa: false,
+    developer: false,
   });
 
   const [placeProvider, setPlaceProviderState] = useState<PlaceSearchProvider>(() =>
-    getPlaceSearchProvider(authUser?.id)
+    getCachedPlaceSearchProvider()
   );
   const [googlePlacesConfigured, setGooglePlacesConfigured] = useState<
     boolean | null
   >(null);
+  const [placeProviderSaving, setPlaceProviderSaving] = useState(false);
+  const [placeProviderFeedback, setPlaceProviderFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
 
   useEffect(() => {
-    setPlaceProviderState(getPlaceSearchProvider(authUser?.id));
-  }, [authUser?.id]);
-
-  useEffect(() => {
-    if (!openSections.places || placeProvider !== 'google') return;
+    if (!openSections.developer) return;
     let active = true;
-    void checkGooglePlacesStatusRemote().then((res) => {
-      if (active) setGooglePlacesConfigured(res.googleConfigured);
+    void fetchGlobalPlaceSearchSettings(true).then((res) => {
+      if (!active) return;
+      setPlaceProviderState(res.provider);
+      setGooglePlacesConfigured(res.googleConfigured);
     });
     return () => {
       active = false;
     };
-  }, [openSections.places, placeProvider]);
+  }, [openSections.developer]);
+
+  const handleChangeGlobalPlaceProvider = async (next: PlaceSearchProvider) => {
+    if (placeProviderSaving || next === placeProvider) return;
+    setPlaceProviderSaving(true);
+    setPlaceProviderFeedback(null);
+    const res = await setGlobalPlaceSearchProviderRemote(next);
+    setPlaceProviderSaving(false);
+    setPlaceProviderState(res.provider);
+    setGooglePlacesConfigured(res.googleConfigured);
+    if (res.ok) {
+      setPlaceProviderFeedback({
+        ok: true,
+        message:
+          lang === 'fr'
+            ? `Enregistré pour tous les utilisateurs : ${
+                res.provider === 'google'
+                  ? 'Google Maps (Places)'
+                  : 'OpenStreetMap (Gratuit)'
+              }.`
+            : `Saved for all users: ${
+                res.provider === 'google'
+                  ? 'Google Maps (Places)'
+                  : 'OpenStreetMap (Free)'
+              }.`,
+      });
+    } else {
+      setPlaceProviderFeedback({
+        ok: false,
+        message:
+          res.error ||
+          (lang === 'fr'
+            ? 'Impossible de mettre à jour le réglage global.'
+            : 'Unable to update global setting.'),
+      });
+    }
+  };
 
   const [copiedAddress, setCopiedAddress] = useState(false);
   const [copiedTripCode, setCopiedTripCode] = useState(false);
@@ -378,7 +418,7 @@ export function InfosTab() {
   };
 
   useEffect(() => {
-    if (!isDeveloperAccount || !openSections.notifications || !supabaseReady || !authUser) {
+    if (!isDeveloperAccount || !openSections.developer || !supabaseReady || !authUser) {
       return;
     }
     let active = true;
@@ -394,7 +434,7 @@ export function InfosTab() {
     return () => {
       active = false;
     };
-  }, [isDeveloperAccount, openSections.notifications, supabaseReady, authUser]);
+  }, [isDeveloperAccount, openSections.developer, supabaseReady, authUser]);
 
   const handleTestPush = async () => {
     if (pushTestBusy || !authUser) return;
@@ -3138,112 +3178,6 @@ export function InfosTab() {
           )}
         </article>
 
-        {/* 2b. Recherche de lieux (autocomplétion des étapes) */}
-        <article className="ivy-card overflow-hidden rounded-2xl">
-          <button
-            type="button"
-            id="infos-toggle-places"
-            onClick={() => toggleSection('places')}
-            className="flex w-full items-center justify-between gap-2 px-4 py-3.5 text-left"
-          >
-            <div className="flex items-center gap-2.5">
-              <MapPin className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
-              <h3 className="font-editorial text-[21px] font-normal text-[#143B2B]">
-                {lang === 'fr' ? 'Recherche de lieux' : 'Place autocomplete'}
-              </h3>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] font-light text-[#5F7067]">
-                {placeProvider === 'google' ? 'Google Maps' : 'OpenStreetMap'}
-              </span>
-              {openSections.places ? (
-                <ChevronUp className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
-              ) : (
-                <ChevronDown className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
-              )}
-            </div>
-          </button>
-
-          {openSections.places && (
-            <div className="space-y-3 border-t border-[#F2EDE4] px-4 py-3.5 text-[12.5px] font-light text-[#5F7067]">
-              <p className="leading-relaxed">
-                {lang === 'fr'
-                  ? 'Choisissez la source utilisée pour suggérer des lieux et activités lorsque vous saisissez une étape.'
-                  : 'Choose which provider suggests real places and activities when adding or editing a step.'}
-              </p>
-
-              <div
-                role="group"
-                aria-label={lang === 'fr' ? 'Source de recherche de lieux' : 'Place search provider'}
-                className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] p-1"
-              >
-                {(
-                  [
-                    {
-                      value: 'osm',
-                      label:
-                        lang === 'fr'
-                          ? 'OpenStreetMap (Gratuit)'
-                          : 'OpenStreetMap (Free)',
-                    },
-                    {
-                      value: 'google',
-                      label: 'Google Maps (Places)',
-                    },
-                  ] as { value: PlaceSearchProvider; label: string }[]
-                ).map((opt) => {
-                  const active = placeProvider === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      id={`place-provider-${opt.value}`}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => {
-                        setPlaceProviderState(opt.value);
-                        setPlaceSearchProvider(opt.value, authUser?.id);
-                      }}
-                      className={`rounded-lg px-2.5 py-2 text-[12px] transition ${
-                        active
-                          ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
-                          : 'bg-transparent font-light text-[#5F7067] hover:bg-[#ECE7DE]/60 hover:text-[#143B2B]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {placeProvider === 'osm' ? (
-                <p className="text-[11.5px] font-light leading-relaxed text-[#5F7067]">
-                  {lang === 'fr'
-                    ? '✓ Actif immédiatement (Photon / OpenStreetMap), 100 % gratuit et centré sur la destination du voyage.'
-                    : '✓ Ready immediately (Photon / OpenStreetMap), 100% free and biased to your trip destination.'}
-                </p>
-              ) : googlePlacesConfigured === true ? (
-                <p className="text-[11.5px] font-normal leading-relaxed text-[#143B2B]">
-                  {lang === 'fr'
-                    ? '✓ Google Places API est actif via Supabase.'
-                    : '✓ Google Places API is active via Supabase.'}
-                </p>
-              ) : googlePlacesConfigured === false ? (
-                <p className="rounded-xl border border-[#B39258]/40 bg-[#F8F3E9] px-3 py-2 text-[11.5px] font-light leading-relaxed text-[#83662F]">
-                  {lang === 'fr'
-                    ? 'Clé GOOGLE_PLACES_API_KEY non encore configurée dans Supabase → Edge Functions → Secrets. En attendant, OpenStreetMap prend automatiquement le relais.'
-                    : 'GOOGLE_PLACES_API_KEY is not yet configured in Supabase → Edge Functions → Secrets. OpenStreetMap is used automatically as fallback in the meantime.'}
-                </p>
-              ) : (
-                <p className="text-[11.5px] font-light text-[#5F7067]">
-                  {lang === 'fr'
-                    ? 'Vérification de la configuration Google Places…'
-                    : 'Checking Google Places configuration…'}
-                </p>
-              )}
-            </div>
-          )}
-        </article>
-
         {/* 3. Notifications (Web Push invitations) */}
         {supabaseReady && (
           <article className="ivy-card overflow-hidden rounded-2xl">
@@ -3335,90 +3269,6 @@ export function InfosTab() {
                     {pushError}
                   </p>
                 )}
-
-                {isDeveloperAccount && authUser && (
-                  <div className="space-y-2 border-t border-[#F2EDE4] pt-2.5">
-                    <div>
-                      <label
-                        htmlFor="infos-test-push-target"
-                        className="mb-1 block text-[10.5px] font-medium uppercase tracking-wider text-[#5F7067]"
-                      >
-                        {lang === 'fr'
-                          ? 'Destinataire du test (dev)'
-                          : 'Test recipient (dev)'}
-                      </label>
-                      <select
-                        id="infos-test-push-target"
-                        value={pushTestTargetEmail}
-                        onChange={(e) => {
-                          setPushTestTargetEmail(e.target.value);
-                          setPushTestStatus(null);
-                        }}
-                        disabled={loadingPushUsers || pushTestBusy}
-                        className="w-full rounded-xl border border-[#ECE7DE] bg-white px-3 py-2 text-[12px] font-normal text-[#143B2B] focus:border-[#143B2B] focus:outline-none disabled:opacity-60"
-                      >
-                        {registeredPushUsers.length === 0 ? (
-                          <option value="">
-                            {loadingPushUsers
-                              ? lang === 'fr'
-                                ? 'Chargement des inscrits…'
-                                : 'Loading users…'
-                              : `${authUser.email} (${lang === 'fr' ? 'moi' : 'me'})`}
-                          </option>
-                        ) : (
-                          registeredPushUsers.map((u) => {
-                            const isMe =
-                              u.email === authUser.email?.trim().toLowerCase();
-                            const deviceText =
-                              lang === 'fr'
-                                ? `${u.deviceCount} appareil${u.deviceCount > 1 ? 's' : ''}`
-                                : `${u.deviceCount} device${u.deviceCount > 1 ? 's' : ''}`;
-                            const displayName = u.name
-                              ? `${u.name} · ${u.email}`
-                              : u.email;
-                            return (
-                              <option key={u.email} value={isMe ? '' : u.email}>
-                                {isMe
-                                  ? `${lang === 'fr' ? 'Moi' : 'Me'} (${u.email}) — ${deviceText}`
-                                  : `${displayName} — ${deviceText}`}
-                              </option>
-                            );
-                          })
-                        )}
-                      </select>
-                    </div>
-                    <button
-                      type="button"
-                      id="infos-test-push-btn"
-                      disabled={pushTestBusy}
-                      onClick={() => void handleTestPush()}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#D8CEBE] bg-[#FAF8F4] py-2 text-[12px] font-normal text-[#143B2B] transition hover:border-[#B39258] disabled:opacity-50"
-                    >
-                      <Bell className="h-3.5 w-3.5 stroke-[1.6] text-[#B39258]" />
-                      <span>
-                        {pushTestBusy
-                          ? lang === 'fr'
-                            ? 'Envoi du test…'
-                            : 'Sending test…'
-                          : lang === 'fr'
-                            ? 'Envoyer une notification test (dev)'
-                            : 'Send test notification (dev)'}
-                      </span>
-                    </button>
-                    {pushTestStatus && (
-                      <p
-                        id="infos-push-test-status"
-                        className={`rounded-xl px-3 py-2 text-[11.5px] leading-snug ${
-                          pushTestStatus.ok
-                            ? 'bg-[#EEF5F1] text-[#143B2B]'
-                            : 'bg-[#FCF5F5] text-[#7C2D36]'
-                        }`}
-                      >
-                        {pushTestStatus.message}
-                      </p>
-                    )}
-                  </div>
-                )}
               </div>
             )}
           </article>
@@ -3507,6 +3357,238 @@ export function InfosTab() {
             </div>
           )}
         </article>
+
+        {/* 5. Développeur (réservé au compte développeur) */}
+        {isDeveloperAccount && authUser && (
+          <article className="ivy-card overflow-hidden rounded-2xl">
+            <button
+              type="button"
+              id="infos-toggle-developer"
+              onClick={() => toggleSection('developer')}
+              className="flex w-full items-center justify-between gap-2 px-4 py-3.5 text-left"
+            >
+              <div className="flex items-center gap-2.5">
+                <Wrench className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
+                <h3 className="font-editorial text-[21px] font-normal text-[#143B2B]">
+                  {lang === 'fr' ? 'Développeur' : 'Developer'}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="rounded-full bg-[#FAF8F4] px-2 py-0.5 text-[10.5px] font-light text-[#5F7067] border border-[#ECE7DE]">
+                  Admin
+                </span>
+                {openSections.developer ? (
+                  <ChevronUp className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
+                )}
+              </div>
+            </button>
+
+            {openSections.developer && (
+              <div className="space-y-4 border-t border-[#F2EDE4] px-4 py-3.5 text-[12.5px] font-light text-[#5F7067]">
+                {/* A. Source globale de recherche de lieux */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-[#143B2B]">
+                      <MapPin className="h-3.5 w-3.5 stroke-[1.6] text-[#B39258]" />
+                      <span>
+                        {lang === 'fr'
+                          ? 'Recherche de lieux (tous les utilisateurs)'
+                          : 'Place search (all users)'}
+                      </span>
+                    </span>
+                    {googlePlacesConfigured !== null && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-normal ${
+                          googlePlacesConfigured
+                            ? 'bg-[#EEF5F1] text-[#143B2B]'
+                            : 'bg-[#F8F3E9] text-[#83662F]'
+                        }`}
+                      >
+                        {googlePlacesConfigured
+                          ? lang === 'fr'
+                            ? 'Clé Google active'
+                            : 'Google key active'
+                          : lang === 'fr'
+                            ? 'Clé Google absente'
+                            : 'No Google key'}
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-[12px] leading-relaxed">
+                    {lang === 'fr'
+                      ? 'Définit la source d’autocomplétion utilisée par tous les membres lorsqu’ils ajoutent ou modifient une étape.'
+                      : 'Sets the autocomplete source used by all users when adding or editing a step.'}
+                  </p>
+
+                  <div
+                    role="group"
+                    aria-label={
+                      lang === 'fr'
+                        ? 'Source globale de recherche de lieux'
+                        : 'Global place search provider'
+                    }
+                    className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] p-1"
+                  >
+                    {(
+                      [
+                        {
+                          value: 'osm',
+                          label:
+                            lang === 'fr'
+                              ? 'OpenStreetMap (Gratuit)'
+                              : 'OpenStreetMap (Free)',
+                        },
+                        {
+                          value: 'google',
+                          label: 'Google Maps (Places)',
+                        },
+                      ] as { value: PlaceSearchProvider; label: string }[]
+                    ).map((opt) => {
+                      const active = placeProvider === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          id={`place-provider-${opt.value}`}
+                          type="button"
+                          disabled={placeProviderSaving}
+                          aria-pressed={active}
+                          onClick={() => void handleChangeGlobalPlaceProvider(opt.value)}
+                          className={`rounded-lg px-2.5 py-2 text-[12px] transition disabled:opacity-60 ${
+                            active
+                              ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
+                              : 'bg-transparent font-light text-[#5F7067] hover:bg-[#ECE7DE]/60 hover:text-[#143B2B]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {placeProvider === 'google' && googlePlacesConfigured === false && (
+                    <p className="rounded-xl border border-[#B39258]/40 bg-[#F8F3E9] px-3 py-2 text-[11.5px] font-light leading-relaxed text-[#83662F]">
+                      {lang === 'fr'
+                        ? 'Clé GOOGLE_PLACES_API_KEY absente dans Supabase → Edge Functions → Secrets. OpenStreetMap prend automatiquement le relais.'
+                        : 'GOOGLE_PLACES_API_KEY is missing in Supabase → Edge Functions → Secrets. OpenStreetMap is used automatically as fallback.'}
+                    </p>
+                  )}
+
+                  {placeProviderFeedback && (
+                    <p
+                      id="infos-place-provider-feedback"
+                      className={`rounded-xl px-3 py-2 text-[11.5px] leading-snug ${
+                        placeProviderFeedback.ok
+                          ? 'bg-[#EEF5F1] text-[#143B2B]'
+                          : 'bg-[#FCF5F5] text-[#7C2D36]'
+                      }`}
+                    >
+                      {placeProviderFeedback.message}
+                    </p>
+                  )}
+                </div>
+
+                {/* B. Tests de notifications push */}
+                {supabaseReady && (
+                  <div className="space-y-2.5 border-t border-[#F2EDE4] pt-3.5">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-[#143B2B]">
+                      <Bell className="h-3.5 w-3.5 stroke-[1.6] text-[#B39258]" />
+                      <span>
+                        {lang === 'fr'
+                          ? 'Tests de notifications push'
+                          : 'Push notification tests'}
+                      </span>
+                    </span>
+
+                    <div>
+                      <label
+                        htmlFor="infos-test-push-target"
+                        className="mb-1 block text-[11px] font-light text-[#5F7067]"
+                      >
+                        {lang === 'fr'
+                          ? 'Destinataire du test'
+                          : 'Test recipient'}
+                      </label>
+                      <select
+                        id="infos-test-push-target"
+                        value={pushTestTargetEmail}
+                        onChange={(e) => {
+                          setPushTestTargetEmail(e.target.value);
+                          setPushTestStatus(null);
+                        }}
+                        disabled={loadingPushUsers || pushTestBusy}
+                        className="w-full rounded-xl border border-[#ECE7DE] bg-white px-3 py-2 text-[12px] font-normal text-[#143B2B] focus:border-[#143B2B] focus:outline-none disabled:opacity-60"
+                      >
+                        {registeredPushUsers.length === 0 ? (
+                          <option value="">
+                            {loadingPushUsers
+                              ? lang === 'fr'
+                                ? 'Chargement des inscrits…'
+                                : 'Loading users…'
+                              : `${authUser.email} (${lang === 'fr' ? 'moi' : 'me'})`}
+                          </option>
+                        ) : (
+                          registeredPushUsers.map((u) => {
+                            const isMe =
+                              u.email === authUser.email?.trim().toLowerCase();
+                            const deviceText =
+                              lang === 'fr'
+                                ? `${u.deviceCount} appareil${u.deviceCount > 1 ? 's' : ''}`
+                                : `${u.deviceCount} device${u.deviceCount > 1 ? 's' : ''}`;
+                            const displayName = u.name
+                              ? `${u.name} · ${u.email}`
+                              : u.email;
+                            return (
+                              <option key={u.email} value={isMe ? '' : u.email}>
+                                {isMe
+                                  ? `${lang === 'fr' ? 'Moi' : 'Me'} (${u.email}) — ${deviceText}`
+                                  : `${displayName} — ${deviceText}`}
+                              </option>
+                            );
+                          })
+                        )}
+                      </select>
+                    </div>
+
+                    <button
+                      type="button"
+                      id="infos-test-push-btn"
+                      disabled={pushTestBusy}
+                      onClick={() => void handleTestPush()}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#D8CEBE] bg-[#FAF8F4] py-2 text-[12px] font-normal text-[#143B2B] transition hover:border-[#B39258] disabled:opacity-50"
+                    >
+                      <Bell className="h-3.5 w-3.5 stroke-[1.6] text-[#B39258]" />
+                      <span>
+                        {pushTestBusy
+                          ? lang === 'fr'
+                            ? 'Envoi du test…'
+                            : 'Sending test…'
+                          : lang === 'fr'
+                            ? 'Envoyer une notification test'
+                            : 'Send test notification'}
+                      </span>
+                    </button>
+
+                    {pushTestStatus && (
+                      <p
+                        id="infos-push-test-status"
+                        className={`rounded-xl px-3 py-2 text-[11.5px] leading-snug ${
+                          pushTestStatus.ok
+                            ? 'bg-[#EEF5F1] text-[#143B2B]'
+                            : 'bg-[#FCF5F5] text-[#7C2D36]'
+                        }`}
+                      >
+                        {pushTestStatus.message}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </article>
+        )}
       </div>
     </section>
   );

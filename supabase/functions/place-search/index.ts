@@ -1,6 +1,9 @@
 // Supabase Edge Function: place-search
 // Proxies Google Places API (New) text search biased around the trip destination
-// so GOOGLE_PLACES_API_KEY stays strictly server-side.
+// so GOOGLE_PLACES_API_KEY stays strictly server-side, and stores the global
+// place-search provider preference for all users (developer-controlled).
+
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -8,8 +11,13 @@ const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
+const APP_SETTINGS_CODE = '__APP_SETTINGS__';
+
+type PlaceSearchProvider = 'osm' | 'google';
+
 interface PlaceSearchRequest {
-  mode?: 'status' | 'search';
+  mode?: 'status' | 'set_provider' | 'search';
+  provider?: PlaceSearchProvider;
   query?: string;
   lat?: number;
   lng?: number;
@@ -39,6 +47,64 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+function getAdminClient() {
+  const supabaseUrl = (Deno.env.get('SUPABASE_URL') ?? '').trim();
+  const serviceRoleKey = (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '').trim();
+  if (!supabaseUrl || !serviceRoleKey) return null;
+  return createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+async function readGlobalProvider(
+  googleConfigured: boolean
+): Promise<PlaceSearchProvider> {
+  const adminClient = getAdminClient();
+  if (!adminClient) return googleConfigured ? 'google' : 'osm';
+  try {
+    const { data, error } = await adminClient
+      .from('trip_sync')
+      .select('payload')
+      .eq('family_code', APP_SETTINGS_CODE)
+      .maybeSingle();
+
+    if (!error && data?.payload) {
+      const saved = (data.payload as { placeSearchProvider?: unknown })
+        .placeSearchProvider;
+      if (saved === 'google' || saved === 'osm') {
+        return saved;
+      }
+    }
+  } catch {
+    // Fall back to default
+  }
+  return googleConfigured ? 'google' : 'osm';
+}
+
+async function verifyDeveloperCaller(req: Request): Promise<boolean> {
+  const supabaseUrl = (Deno.env.get('SUPABASE_URL') ?? '').trim();
+  const supabaseAnonKey = (Deno.env.get('SUPABASE_ANON_KEY') ?? '').trim();
+  const authHeader = req.headers.get('Authorization') ?? '';
+  if (!supabaseUrl || !supabaseAnonKey || !authHeader) return false;
+
+  const userClient = createClient(supabaseUrl, supabaseAnonKey, {
+    global: { headers: { Authorization: authHeader } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data: userData, error: userErr } = await userClient.auth.getUser();
+  if (userErr || !userData?.user?.email) return false;
+
+  const callerEmail = userData.user.email.trim().toLowerCase();
+  const developerEmails = (
+    Deno.env.get('DEVELOPER_EMAIL') ?? 'mehdibarouti@gmail.com'
+  )
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+
+  return developerEmails.includes(callerEmail);
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: CORS_HEADERS });
@@ -49,6 +115,7 @@ Deno.serve(async (req: Request) => {
   }
 
   const googleKey = (Deno.env.get('GOOGLE_PLACES_API_KEY') ?? '').trim();
+  const googleConfigured = Boolean(googleKey);
 
   let body: PlaceSearchRequest;
   try {
@@ -57,10 +124,67 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: 'Invalid JSON body' }, 400);
   }
 
+  // 1. Read global provider & Google Places key status (available to all users)
   if (body.mode === 'status') {
-    return jsonResponse({ googleConfigured: Boolean(googleKey) }, 200);
+    const provider = await readGlobalProvider(googleConfigured);
+    return jsonResponse({ googleConfigured, provider }, 200);
   }
 
+  // 2. Update global provider for all users (developer-only)
+  if (body.mode === 'set_provider') {
+    const isDev = await verifyDeveloperCaller(req);
+    if (!isDev) {
+      return jsonResponse({ error: 'Forbidden' }, 403);
+    }
+
+    const nextProvider: PlaceSearchProvider =
+      body.provider === 'google' ? 'google' : 'osm';
+
+    const adminClient = getAdminClient();
+    if (!adminClient) {
+      return jsonResponse({ error: 'Supabase admin client unavailable' }, 500);
+    }
+
+    // Preserve any other keys in __APP_SETTINGS__ if present
+    let existingPayload: Record<string, unknown> = {};
+    try {
+      const { data: current } = await adminClient
+        .from('trip_sync')
+        .select('payload')
+        .eq('family_code', APP_SETTINGS_CODE)
+        .maybeSingle();
+      if (current?.payload && typeof current.payload === 'object') {
+        existingPayload = current.payload as Record<string, unknown>;
+      }
+    } catch {
+      // ignore
+    }
+
+    const nowIso = new Date().toISOString();
+    const { error: upsertErr } = await adminClient.from('trip_sync').upsert(
+      {
+        family_code: APP_SETTINGS_CODE,
+        payload: {
+          ...existingPayload,
+          placeSearchProvider: nextProvider,
+          updatedAt: nowIso,
+        },
+        updated_at: nowIso,
+      },
+      { onConflict: 'family_code' }
+    );
+
+    if (upsertErr) {
+      return jsonResponse({ error: upsertErr.message }, 500);
+    }
+
+    return jsonResponse(
+      { ok: true, provider: nextProvider, googleConfigured },
+      200
+    );
+  }
+
+  // 3. Search Google Places API (New)
   if (!googleKey) {
     return jsonResponse(
       {

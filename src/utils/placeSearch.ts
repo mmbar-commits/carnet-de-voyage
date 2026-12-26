@@ -15,56 +15,142 @@ export interface PlaceSuggestion {
   source: PlaceSearchProvider;
 }
 
-const PROVIDER_STORAGE_PREFIX = 'carnet-place-search-provider-v1';
+const GLOBAL_PROVIDER_CACHE_KEY = 'carnet-global-place-provider-v1';
+const PROVIDER_CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes
 
-export function getPlaceSearchProvider(userId?: string): PlaceSearchProvider {
+let cachedGlobalProvider: PlaceSearchProvider | null = null;
+let cachedAtMs = 0;
+
+function readLocalCachedProvider(): PlaceSearchProvider {
+  if (cachedGlobalProvider) return cachedGlobalProvider;
   if (typeof window === 'undefined') return 'osm';
   try {
-    const key = `${PROVIDER_STORAGE_PREFIX}:${userId ?? 'anon'}`;
-    const stored = window.localStorage.getItem(key);
-    if (stored === 'google' || stored === 'osm') return stored;
-    const globalStored = window.localStorage.getItem(PROVIDER_STORAGE_PREFIX);
-    if (globalStored === 'google' || globalStored === 'osm') return globalStored;
+    const stored = window.localStorage.getItem(GLOBAL_PROVIDER_CACHE_KEY);
+    if (stored === 'google' || stored === 'osm') {
+      cachedGlobalProvider = stored;
+      return stored;
+    }
   } catch {
     // Ignore storage errors
   }
   return 'osm';
 }
 
-export function setPlaceSearchProvider(
-  provider: PlaceSearchProvider,
-  userId?: string
-): void {
+function writeLocalCachedProvider(provider: PlaceSearchProvider): void {
+  cachedGlobalProvider = provider;
+  cachedAtMs = Date.now();
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(
-      `${PROVIDER_STORAGE_PREFIX}:${userId ?? 'anon'}`,
-      provider
-    );
-    window.localStorage.setItem(PROVIDER_STORAGE_PREFIX, provider);
+    window.localStorage.setItem(GLOBAL_PROVIDER_CACHE_KEY, provider);
   } catch {
     // Ignore storage errors
   }
 }
 
-export async function checkGooglePlacesStatusRemote(): Promise<{
+export function getCachedPlaceSearchProvider(): PlaceSearchProvider {
+  return readLocalCachedProvider();
+}
+
+export async function fetchGlobalPlaceSearchSettings(
+  force = false
+): Promise<{
+  provider: PlaceSearchProvider;
   googleConfigured: boolean;
 }> {
-  if (!isSupabaseConfigured()) return { googleConfigured: false };
+  const localFallback = readLocalCachedProvider();
+  if (!isSupabaseConfigured()) {
+    return { provider: localFallback, googleConfigured: false };
+  }
+  if (!force && cachedGlobalProvider && Date.now() - cachedAtMs < PROVIDER_CACHE_TTL_MS) {
+    return {
+      provider: cachedGlobalProvider,
+      googleConfigured: cachedGlobalProvider === 'google',
+    };
+  }
   try {
     const client = await getSupabaseClient();
-    if (!client) return { googleConfigured: false };
+    if (!client) return { provider: localFallback, googleConfigured: false };
     const { data, error } = await client.functions.invoke('place-search', {
       body: { mode: 'status' },
     });
-    if (error) return { googleConfigured: false };
+    if (error || !data) {
+      return { provider: localFallback, googleConfigured: false };
+    }
+    const parsed = data as {
+      googleConfigured?: boolean;
+      provider?: PlaceSearchProvider;
+    };
+    const provider: PlaceSearchProvider =
+      parsed.provider === 'google' || parsed.provider === 'osm'
+        ? parsed.provider
+        : localFallback;
+    writeLocalCachedProvider(provider);
     return {
-      googleConfigured: Boolean(
-        (data as { googleConfigured?: boolean } | null)?.googleConfigured
-      ),
+      provider,
+      googleConfigured: Boolean(parsed.googleConfigured),
     };
   } catch {
-    return { googleConfigured: false };
+    return { provider: localFallback, googleConfigured: false };
+  }
+}
+
+export async function setGlobalPlaceSearchProviderRemote(
+  provider: PlaceSearchProvider
+): Promise<{
+  ok: boolean;
+  provider: PlaceSearchProvider;
+  googleConfigured: boolean;
+  error?: string;
+}> {
+  if (!isSupabaseConfigured()) {
+    writeLocalCachedProvider(provider);
+    return { ok: false, provider, googleConfigured: false, error: 'Supabase non configuré.' };
+  }
+  try {
+    const client = await getSupabaseClient();
+    if (!client) {
+      return { ok: false, provider, googleConfigured: false, error: 'Client Supabase indisponible.' };
+    }
+    const { data, error } = await client.functions.invoke('place-search', {
+      body: { mode: 'set_provider', provider },
+    });
+    if (error) {
+      return {
+        ok: false,
+        provider: readLocalCachedProvider(),
+        googleConfigured: false,
+        error: error.message || 'Erreur lors de la sauvegarde.',
+      };
+    }
+    const parsed = (data ?? {}) as {
+      ok?: boolean;
+      provider?: PlaceSearchProvider;
+      googleConfigured?: boolean;
+      error?: string;
+    };
+    if (!parsed.ok) {
+      return {
+        ok: false,
+        provider: readLocalCachedProvider(),
+        googleConfigured: Boolean(parsed.googleConfigured),
+        error: parsed.error || 'Accès refusé.',
+      };
+    }
+    const saved: PlaceSearchProvider =
+      parsed.provider === 'google' ? 'google' : 'osm';
+    writeLocalCachedProvider(saved);
+    return {
+      ok: true,
+      provider: saved,
+      googleConfigured: Boolean(parsed.googleConfigured),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      provider: readLocalCachedProvider(),
+      googleConfigured: false,
+      error: err instanceof Error ? err.message : 'Erreur réseau.',
+    };
   }
 }
 
@@ -225,10 +311,13 @@ export async function searchPlaces(params: {
   lng?: number;
   destination?: string;
   lang: Language;
-  provider: PlaceSearchProvider;
+  provider?: PlaceSearchProvider;
   signal?: AbortSignal;
 }): Promise<{ results: PlaceSuggestion[]; usedSource: PlaceSearchProvider }> {
-  const { query, lat, lng, destination, lang, provider, signal } = params;
+  const { query, lat, lng, destination, lang, signal } = params;
+  const provider =
+    params.provider ?? (await fetchGlobalPlaceSearchSettings()).provider;
+
   if (query.trim().length < 3) {
     return { results: [], usedSource: provider };
   }

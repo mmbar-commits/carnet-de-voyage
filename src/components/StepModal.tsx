@@ -22,7 +22,8 @@ import type {
 import { useModalBackHandler } from '../utils/backNavigation';
 import { getIndividualTravelers } from '../utils/expensePeople';
 import {
-  getPlaceSearchProvider,
+  fetchGlobalPlaceSearchSettings,
+  getCachedPlaceSearchProvider,
   searchPlaces,
   type PlaceSearchProvider,
   type PlaceSuggestion,
@@ -52,7 +53,7 @@ export function StepModal({
   onDelete,
 }: StepModalProps) {
   useModalBackHandler(true, onClose);
-  const { days, state, lang, authUser } = useTrip();
+  const { days, state, lang } = useTrip();
   const t = UI_TEXT[lang];
   const tm = t.stepModal;
   const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
@@ -80,17 +81,28 @@ export function StepModal({
     initialStep?.participants ? [...initialStep.participants] : []
   );
 
-  // Place autocomplete (OpenStreetMap/Photon or Google Places per user setting)
+  // Place autocomplete (global provider configured by developer: OpenStreetMap or Google Places)
   const [activeSuggestField, setActiveSuggestField] = useState<
     'title' | 'location' | null
   >(null);
   const [placeSuggestions, setPlaceSuggestions] = useState<PlaceSuggestion[]>([]);
   const [suggestSource, setSuggestSource] = useState<PlaceSearchProvider>(() =>
-    getPlaceSearchProvider(authUser?.id)
+    getCachedPlaceSearchProvider()
   );
   const [suggestLoading, setSuggestLoading] = useState(false);
   const suppressQueryRef = useRef<string | null>(null);
   const autoFilledLocationRef = useRef(false);
+
+  // Refresh global provider setting when modal opens
+  useEffect(() => {
+    let active = true;
+    void fetchGlobalPlaceSearchSettings().then((res) => {
+      if (active) setSuggestSource(res.provider);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const activeSuggestQuery =
     activeSuggestField === 'title'
@@ -114,7 +126,7 @@ export function StepModal({
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setSuggestLoading(true);
-      const provider = getPlaceSearchProvider(authUser?.id);
+      const { provider } = await fetchGlobalPlaceSearchSettings();
       const res = await searchPlaces({
         query: trimmed,
         lat: state.meta.lat,
@@ -138,7 +150,6 @@ export function StepModal({
   }, [
     activeSuggestField,
     activeSuggestQuery,
-    authUser?.id,
     state.meta.lat,
     state.meta.lng,
     state.meta.destination,

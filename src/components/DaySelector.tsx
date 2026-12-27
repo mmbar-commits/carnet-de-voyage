@@ -34,14 +34,9 @@ export function DaySelector({ activeDayId, onSelectDay }: DaySelectorProps = {})
     }
   }, [currentDayId]);
 
-  const hasAnyIndicator = days.some((d) => {
-    const dSteps = state.steps.filter((s) => s.dayId === d.id);
-    return (
-      Boolean(weatherByDay[d.id]) ||
-      Boolean(d.isCritical) ||
-      (dSteps.length > 0 && dSteps.every((s) => s.done))
-    );
-  });
+  const hasAnyIndicator = days.some(
+    (d) => Boolean(weatherByDay[d.id]) || Boolean(d.isCritical)
+  );
 
   return (
     <div
@@ -58,8 +53,6 @@ export function DaySelector({ activeDayId, onSelectDay }: DaySelectorProps = {})
         {days.map((day) => {
           const isSelected = day.id === currentDayId;
           const isPast = /^\d{4}-\d{2}-\d{2}$/.test(day.id) && day.id < todayIso;
-          const daySteps = state.steps.filter((s) => s.dayId === day.id);
-          const allDone = daySteps.length > 0 && daySteps.every((s) => s.done);
           const lbl = getDayLabel(day, lang);
           const dayWeather = weatherByDay[day.id];
 
@@ -126,19 +119,6 @@ export function DaySelector({ activeDayId, onSelectDay }: DaySelectorProps = {})
                           : isPast
                             ? 'bg-[#C4A5A8]'
                             : 'bg-[#7C2D36]/80'
-                      }`}
-                    />
-                  )}
-                  {allDone && (
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        isSelected
-                          ? isPast
-                            ? 'bg-[#D6DFDA]'
-                            : 'bg-[#D7BD8A]'
-                          : isPast
-                            ? 'bg-[#9CA7A1]'
-                            : 'bg-[#B39258]'
                       }`}
                     />
                   )}

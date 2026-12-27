@@ -254,7 +254,6 @@ export function PlanningTab() {
         {days.map((d) => {
           const dl = getDayLabel(d, lang);
           const items = stepsByDay.get(d.id) ?? [];
-          const doneInDay = items.filter((s) => s.done).length;
           const isToday = d.id === todayIso;
           const dayWeather = weatherByDay[d.id];
           const precipText = dayWeather
@@ -308,11 +307,6 @@ export function PlanningTab() {
                               {precipText}
                             </span>
                           )}
-                        </span>
-                      )}
-                      {items.length > 0 && (
-                        <span className="text-[10.5px] font-light tabular-nums text-[#8A9690]">
-                          · {doneInDay}/{items.length}
                         </span>
                       )}
                     </div>

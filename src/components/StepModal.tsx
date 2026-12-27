@@ -81,17 +81,14 @@ export function StepModal({
     initialStep?.participants ? [...initialStep.participants] : []
   );
 
-  // Place autocomplete (global provider configured by developer: OpenStreetMap or Google Places)
-  const [activeSuggestField, setActiveSuggestField] = useState<
-    'title' | 'location' | null
-  >(null);
+  // Place autocomplete on the Location field (global provider: OpenStreetMap or Google Places)
+  const [locationSuggestOpen, setLocationSuggestOpen] = useState(false);
   const [placeSuggestions, setPlaceSuggestions] = useState<PlaceSuggestion[]>([]);
   const [suggestSource, setSuggestSource] = useState<PlaceSearchProvider>(() =>
     getCachedPlaceSearchProvider()
   );
   const [suggestLoading, setSuggestLoading] = useState(false);
   const suppressQueryRef = useRef<string | null>(null);
-  const autoFilledLocationRef = useRef(false);
 
   // Refresh global provider setting when modal opens
   useEffect(() => {
@@ -104,17 +101,10 @@ export function StepModal({
     };
   }, []);
 
-  const activeSuggestQuery =
-    activeSuggestField === 'title'
-      ? title
-      : activeSuggestField === 'location'
-        ? location
-        : '';
-
   useEffect(() => {
-    const trimmed = activeSuggestQuery.trim();
+    const trimmed = location.trim();
     if (
-      !activeSuggestField ||
+      !locationSuggestOpen ||
       trimmed.length < 3 ||
       suppressQueryRef.current === trimmed
     ) {
@@ -148,8 +138,8 @@ export function StepModal({
       controller.abort();
     };
   }, [
-    activeSuggestField,
-    activeSuggestQuery,
+    locationSuggestOpen,
+    location,
     state.meta.lat,
     state.meta.lng,
     state.meta.destination,
@@ -163,23 +153,13 @@ export function StepModal({
         ? `${place.name}, ${place.subtitle}`
         : place.subtitle || place.name;
 
-    if (activeSuggestField === 'title') {
-      suppressQueryRef.current = place.name;
+    suppressQueryRef.current = formattedLoc;
+    setLocation(formattedLoc);
+    if (!title.trim()) {
       setTitle(place.name);
-      if (!location.trim() || autoFilledLocationRef.current) {
-        setLocation(place.subtitle || place.name);
-        autoFilledLocationRef.current = true;
-      }
-    } else if (activeSuggestField === 'location') {
-      suppressQueryRef.current = formattedLoc;
-      setLocation(formattedLoc);
-      autoFilledLocationRef.current = false;
-      if (!title.trim()) {
-        setTitle(place.name);
-      }
     }
     setPlaceSuggestions([]);
-    setActiveSuggestField(null);
+    setLocationSuggestOpen(false);
   };
 
   const individualTravelers = useMemo(
@@ -402,74 +382,18 @@ export function StepModal({
               <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]">
                 {tm.titleLabel}
               </label>
-              {activeSuggestField === 'title' && suggestLoading && (
-                <Loader2 className="h-3 w-3 animate-spin text-[#B39258]" />
-              )}
             </div>
             <input
               id="step-title-input"
               type="text"
               required
-              autoComplete="off"
               value={title}
-              onFocus={() => setActiveSuggestField('title')}
-              onBlur={() => {
-                window.setTimeout(() => {
-                  setActiveSuggestField((prev) =>
-                    prev === 'title' ? null : prev
-                  );
-                }, 150);
-              }}
-              onChange={(e) => {
-                suppressQueryRef.current = null;
-                setTitle(e.target.value);
-                setActiveSuggestField('title');
-              }}
+              onChange={(e) => setTitle(e.target.value)}
               placeholder={
                 isTransport ? tm.transportTitlePlaceholder : tm.titlePlaceholder
               }
               className="w-full rounded-xl border border-[#E7E2D8] bg-white px-3 py-2 text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
             />
-            {activeSuggestField === 'title' && placeSuggestions.length > 0 && (
-              <div className="mt-1.5 overflow-hidden rounded-xl border border-[#DFD8C9] bg-white shadow-md">
-                <ul className="divide-y divide-[#F2EDE4]">
-                  {placeSuggestions.map((place) => (
-                    <li key={place.id}>
-                      <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => handleSelectPlace(place)}
-                        className="flex w-full items-start gap-2.5 px-3 py-2 text-left transition hover:bg-[#FAF8F4]"
-                      >
-                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B39258]" />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <span className="truncate text-[12.5px] font-medium text-[#143B2B]">
-                              {place.name}
-                            </span>
-                            {place.categoryLabel && (
-                              <span className="shrink-0 rounded-full bg-[#F4F0E8] px-1.5 py-0.5 text-[9.5px] font-light text-[#5F7067]">
-                                {place.categoryLabel}
-                              </span>
-                            )}
-                          </div>
-                          {place.subtitle && (
-                            <p className="truncate text-[11px] font-light text-[#5F7067]">
-                              {place.subtitle}
-                            </p>
-                          )}
-                        </div>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                <div className="border-t border-[#F2EDE4] bg-[#FAF8F4] px-3 py-1 text-right text-[9.5px] font-light text-[#8A9690]">
-                  {suggestSource === 'google'
-                    ? 'Google Maps (Places)'
-                    : 'OpenStreetMap'}
-                </div>
-              </div>
-            )}
           </div>
 
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -478,7 +402,7 @@ export function StepModal({
                 <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]">
                   {isTransport ? tm.transportLocationLabel : tm.locationLabel}
                 </label>
-                {activeSuggestField === 'location' && suggestLoading && (
+                {locationSuggestOpen && suggestLoading && (
                   <Loader2 className="h-3 w-3 animate-spin text-[#B39258]" />
                 )}
               </div>
@@ -487,19 +411,16 @@ export function StepModal({
                 type="text"
                 autoComplete="off"
                 value={location}
-                onFocus={() => setActiveSuggestField('location')}
+                onFocus={() => setLocationSuggestOpen(true)}
                 onBlur={() => {
                   window.setTimeout(() => {
-                    setActiveSuggestField((prev) =>
-                      prev === 'location' ? null : prev
-                    );
+                    setLocationSuggestOpen(false);
                   }, 150);
                 }}
                 onChange={(e) => {
                   suppressQueryRef.current = null;
-                  autoFilledLocationRef.current = false;
                   setLocation(e.target.value);
-                  setActiveSuggestField('location');
+                  setLocationSuggestOpen(true);
                 }}
                 placeholder={
                   isTransport
@@ -508,7 +429,7 @@ export function StepModal({
                 }
                 className="w-full rounded-xl border border-[#E7E2D8] bg-white px-3 py-2 text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
               />
-              {activeSuggestField === 'location' && placeSuggestions.length > 0 && (
+              {locationSuggestOpen && placeSuggestions.length > 0 && (
                 <div className="mt-1.5 overflow-hidden rounded-xl border border-[#DFD8C9] bg-white shadow-md">
                   <ul className="divide-y divide-[#F2EDE4]">
                     {placeSuggestions.map((place) => (
@@ -521,9 +442,16 @@ export function StepModal({
                         >
                           <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B39258]" />
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-[12.5px] font-medium text-[#143B2B]">
-                              {place.name}
-                            </p>
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-[12.5px] font-medium text-[#143B2B]">
+                                {place.name}
+                              </span>
+                              {place.categoryLabel && (
+                                <span className="shrink-0 rounded-full bg-[#F4F0E8] px-1.5 py-0.5 text-[9.5px] font-light text-[#5F7067]">
+                                  {place.categoryLabel}
+                                </span>
+                              )}
+                            </div>
                             {place.subtitle && (
                               <p className="truncate text-[11px] font-light text-[#5F7067]">
                                 {place.subtitle}

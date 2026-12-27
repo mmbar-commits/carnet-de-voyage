@@ -120,8 +120,11 @@ export function StepDetailModal({
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
   const dragStartYRef = useRef<number | null>(null);
-  const dragStartTimeRef = useRef<number>(0);
   const dragActiveRef = useRef<boolean>(false);
+  const lastTouchYRef = useRef<number>(0);
+  const lastTouchTimeRef = useRef<number>(0);
+  const releaseVelocityRef = useRef<number>(0);
+  const currentDragYRef = useRef<number>(0);
 
   useModalBackHandler(!expenseModalOpen, onClose);
 
@@ -132,14 +135,21 @@ export function StepDetailModal({
     const atBodyTop = !bodyRef.current || bodyRef.current.scrollTop <= 1;
     if (!inHeader && !atBodyTop) return;
 
-    dragStartYRef.current = e.touches[0].clientY;
-    dragStartTimeRef.current = Date.now();
+    const y = e.touches[0].clientY;
+    const now = Date.now();
+    dragStartYRef.current = y;
+    lastTouchYRef.current = y;
+    lastTouchTimeRef.current = now;
+    releaseVelocityRef.current = 0;
+    currentDragYRef.current = 0;
     dragActiveRef.current = false;
   };
 
   const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
     if (dragStartYRef.current === null || e.touches.length !== 1) return;
-    const dy = e.touches[0].clientY - dragStartYRef.current;
+    const y = e.touches[0].clientY;
+    const now = Date.now();
+    const dy = y - dragStartYRef.current;
 
     if (!dragActiveRef.current) {
       // Only activate swipe-down if moving downward beyond a tiny dead zone
@@ -159,21 +169,34 @@ export function StepDetailModal({
       setIsDragging(true);
     }
 
-    if (dy > 0) {
-      setDragY(dy);
-    } else {
-      setDragY(0);
+    const dt = now - lastTouchTimeRef.current;
+    if (dt >= 4) {
+      const instantV = (y - lastTouchYRef.current) / dt;
+      // Exponential smoothing for stable instantaneous signed velocity (px/ms)
+      releaseVelocityRef.current = releaseVelocityRef.current * 0.35 + instantV * 0.65;
+      lastTouchYRef.current = y;
+      lastTouchTimeRef.current = now;
     }
+
+    const clamped = Math.max(0, dy);
+    currentDragYRef.current = clamped;
+    setDragY(clamped);
   };
 
   const handleTouchEnd = () => {
     if (dragStartYRef.current === null) return;
-    const elapsed = Math.max(1, Date.now() - dragStartTimeRef.current);
-    const velocity = dragY / elapsed;
-    const shouldClose = dragActiveRef.current && (dragY > 90 || (dragY > 40 && velocity > 0.45));
+    const finalY = currentDragYRef.current;
+    const velocity = releaseVelocityRef.current;
+    const pullingBackUp = velocity < -0.1;
+    const shouldClose =
+      dragActiveRef.current &&
+      !pullingBackUp &&
+      (finalY > 130 || (finalY > 48 && velocity > 0.45));
 
     dragStartYRef.current = null;
     dragActiveRef.current = false;
+    releaseVelocityRef.current = 0;
+    currentDragYRef.current = 0;
     setIsDragging(false);
 
     if (shouldClose) {

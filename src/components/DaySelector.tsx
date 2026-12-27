@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { getDayLabel } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
+import { getTodayIsoInTimezone } from '../utils/tripDay';
 import { WeatherIcon } from './WeatherBadge';
 
 interface DaySelectorProps {
@@ -15,6 +16,10 @@ export function DaySelector({ activeDayId, onSelectDay }: DaySelectorProps = {})
 
   const currentDayId = activeDayId ?? selectedDayId;
   const handleSelect = onSelectDay ?? setSelectedDayId;
+  const todayIso = useMemo(
+    () => getTodayIsoInTimezone(state.meta.timezone),
+    [state.meta.timezone]
+  );
 
   useEffect(() => {
     const el = buttonRefs.current[currentDayId];
@@ -52,6 +57,7 @@ export function DaySelector({ activeDayId, onSelectDay }: DaySelectorProps = {})
       >
         {days.map((day) => {
           const isSelected = day.id === currentDayId;
+          const isPast = /^\d{4}-\d{2}-\d{2}$/.test(day.id) && day.id < todayIso;
           const daySteps = state.steps.filter((s) => s.dayId === day.id);
           const allDone = daySteps.length > 0 && daySteps.every((s) => s.done);
           const lbl = getDayLabel(day, lang);
@@ -72,13 +78,23 @@ export function DaySelector({ activeDayId, onSelectDay }: DaySelectorProps = {})
                 hasAnyIndicator ? 'py-1.5' : 'py-2'
               } ${
                 isSelected
-                  ? 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
-                  : 'border-[#ECE7DE] bg-white/80 text-[#143B2B] hover:border-[#B39258]/70'
+                  ? isPast
+                    ? 'border-[#4B6358] bg-[#4B6358] text-[#FAF8F4]'
+                    : 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
+                  : isPast
+                    ? 'border-[#E6EAE7] bg-[#F2F4F2]/90 text-[#8A9690] hover:border-[#C8D0CC]'
+                    : 'border-[#ECE7DE] bg-white/80 text-[#143B2B] hover:border-[#B39258]/70'
               }`}
             >
               <span
                 className={`text-[9.5px] font-normal uppercase tracking-widest ${
-                  isSelected ? 'text-[#D7BD8A]' : 'text-[#5F7067]'
+                  isSelected
+                    ? isPast
+                      ? 'text-[#D6DFDA]'
+                      : 'text-[#D7BD8A]'
+                    : isPast
+                      ? 'text-[#A3AEA8]'
+                      : 'text-[#5F7067]'
                 }`}
               >
                 {lbl.weekdayShort}
@@ -92,21 +108,37 @@ export function DaySelector({ activeDayId, onSelectDay }: DaySelectorProps = {})
                     <WeatherIcon
                       kind={dayWeather.kind}
                       className={`h-3 w-3 shrink-0 stroke-[1.6] ${
-                        isSelected ? 'text-[#D7BD8A]' : 'text-[#B39258]'
+                        isSelected
+                          ? isPast
+                            ? 'text-[#D6DFDA]'
+                            : 'text-[#D7BD8A]'
+                          : isPast
+                            ? 'text-[#9CA7A1]'
+                            : 'text-[#B39258]'
                       }`}
                     />
                   )}
                   {day.isCritical && (
                     <span
                       className={`h-1.5 w-1.5 rounded-full ${
-                        isSelected ? 'bg-[#E9A6AE]' : 'bg-[#7C2D36]/80'
+                        isSelected
+                          ? 'bg-[#E9A6AE]'
+                          : isPast
+                            ? 'bg-[#C4A5A8]'
+                            : 'bg-[#7C2D36]/80'
                       }`}
                     />
                   )}
                   {allDone && (
                     <span
                       className={`h-1.5 w-1.5 rounded-full ${
-                        isSelected ? 'bg-[#D7BD8A]' : 'bg-[#B39258]'
+                        isSelected
+                          ? isPast
+                            ? 'bg-[#D6DFDA]'
+                            : 'bg-[#D7BD8A]'
+                          : isPast
+                            ? 'bg-[#9CA7A1]'
+                            : 'bg-[#B39258]'
                       }`}
                     />
                   )}

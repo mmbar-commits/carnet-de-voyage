@@ -460,23 +460,6 @@ export function StepDetailModal({
                 {step.costNote}
               </p>
             )}
-
-            {canEdit && (
-              <button
-                type="button"
-                id={`detail-add-expense-btn-${step.id}`}
-                onClick={() => {
-                  setEditingStepExpense(undefined);
-                  setExpenseModalOpen(true);
-                }}
-                className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#B39258]/60 bg-[#FAF8F4] py-2 text-[12px] font-medium text-[#143B2B] transition hover:border-[#143B2B]"
-              >
-                <Plus className="h-3.5 w-3.5 stroke-[1.8] text-[#B39258]" />
-                <span>
-                  {lang === 'fr' ? 'Ajouter une dépense' : 'Add an expense'}
-                </span>
-              </button>
-            )}
           </div>
 
           {/* Reorder / Move day controls (editors) */}
@@ -524,6 +507,26 @@ export function StepDetailModal({
             </div>
           )}
         </div>
+
+        {/* Sticky bottom primary CTA: Add expense */}
+        {canEdit && (
+          <div className="border-t border-[#ECE7DE] bg-white px-5 py-3 safe-bottom">
+            <button
+              type="button"
+              id={`detail-add-expense-btn-${step.id}`}
+              onClick={() => {
+                setEditingStepExpense(undefined);
+                setExpenseModalOpen(true);
+              }}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#143B2B] py-3 text-[13px] font-medium text-[#FAF8F4] shadow-[0_3px_10px_rgba(20,59,43,0.18)] transition hover:bg-[#1E543E] active:scale-[0.99]"
+            >
+              <Plus className="h-4 w-4 stroke-[2.2] text-[#D7BD8A]" />
+              <span>
+                {lang === 'fr' ? 'Ajouter une dépense' : 'Add an expense'}
+              </span>
+            </button>
+          </div>
+        )}
       </div>
       </div>
 

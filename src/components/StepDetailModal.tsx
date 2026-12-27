@@ -191,6 +191,11 @@ export function StepDetailModal({
                   <span>{lang === 'fr' ? 'Activité' : 'Activity'}</span>
                 </span>
               )}
+              {step.isTowerHamletsBenefit && (
+                <span className="rounded-full bg-[#F8F3E9] px-2 py-0.5 text-[10.5px] font-medium text-[#83662F]">
+                  TH £1
+                </span>
+              )}
             </div>
 
             <button
@@ -211,15 +216,15 @@ export function StepDetailModal({
             {step.title}
           </h2>
 
-          {/* Quick action bar: Done toggle + Booking status + Edit */}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
+          {/* Quick action bar: Done toggle + Booking status + Edit aligned on 1 row */}
+          <div className="mt-3 flex items-center gap-1.5">
             {canEdit ? (
               <button
                 type="button"
                 id={`detail-done-btn-${step.id}`}
                 onClick={onToggleDone}
                 aria-pressed={step.done}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] font-medium transition ${
+                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1.5 text-[11.5px] font-medium transition ${
                   step.done
                     ? 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
                     : 'border-[#D8CEBE] bg-[#FAF8F4] text-[#143B2B] hover:border-[#143B2B]'
@@ -237,7 +242,7 @@ export function StepDetailModal({
                 </span>
               </button>
             ) : step.done ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#EEF5F1] px-2.5 py-1 text-[11.5px] font-medium text-[#143B2B]">
+              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#EEF5F1] px-2.5 py-1 text-[11.5px] font-medium text-[#143B2B]">
                 <Check className="h-3 w-3 stroke-[2.2]" />
                 <span>{lang === 'fr' ? 'Fait' : 'Done'}</span>
               </span>
@@ -248,7 +253,7 @@ export function StepDetailModal({
                 type="button"
                 id={`detail-booking-btn-${step.id}`}
                 onClick={onCycleBooking}
-                className={`rounded-full border px-3 py-1.5 text-[11.5px] font-medium transition ${
+                className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1.5 text-[11.5px] font-medium transition ${
                   BOOKING_STYLE[step.bookingStatus]
                 }`}
               >
@@ -256,17 +261,11 @@ export function StepDetailModal({
               </button>
             ) : (
               <span
-                className={`rounded-full border px-3 py-1.5 text-[11.5px] font-medium ${
+                className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1.5 text-[11.5px] font-medium ${
                   BOOKING_STYLE[step.bookingStatus]
                 }`}
               >
                 {getBookingLabel(step.bookingStatus, lang)}
-              </span>
-            )}
-
-            {step.isTowerHamletsBenefit && (
-              <span className="rounded-full bg-[#F8F3E9] px-2.5 py-1 text-[11px] font-medium text-[#83662F]">
-                TH £1
               </span>
             )}
 
@@ -275,7 +274,7 @@ export function StepDetailModal({
                 type="button"
                 id={`detail-edit-btn-${step.id}`}
                 onClick={onEdit}
-                className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-[#ECE7DE] bg-white px-3 py-1.5 text-[12px] font-normal text-[#143B2B] transition hover:border-[#B39258]"
+                className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#ECE7DE] bg-white px-2.5 py-1.5 text-[11.5px] font-normal text-[#143B2B] transition hover:border-[#B39258]"
               >
                 <Pencil className="h-3.5 w-3.5 stroke-[1.6] text-[#B39258]" />
                 <span>{t.edit}</span>

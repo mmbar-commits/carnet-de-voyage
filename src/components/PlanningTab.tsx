@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  BookOpen,
   Check,
+  Droplet,
   Plus,
   Ticket,
   UtensilsCrossed,
@@ -20,7 +20,7 @@ import { DaySelector } from './DaySelector';
 import { StepDetailModal } from './StepDetailModal';
 import { StepModal } from './StepModal';
 import { TransportModeIcon } from './TransportModeIcon';
-import { WeatherStrip } from './WeatherBadge';
+import { WeatherIcon } from './WeatherBadge';
 
 export function PlanningTab() {
   const {
@@ -29,7 +29,6 @@ export function PlanningTab() {
     days,
     selectedDayId,
     setSelectedDayId,
-    setActiveTab,
     canEdit,
     weatherByDay,
     toggleStepDone,
@@ -219,11 +218,6 @@ export function PlanningTab() {
     setModalOpen(true);
   };
 
-  const openJournalForDay = (dayId: string) => {
-    setSelectedDayId(dayId);
-    setActiveTab('carnet');
-  };
-
   return (
     <section id="tab-panel-planning" className="space-y-4">
       <DaySelector
@@ -263,6 +257,15 @@ export function PlanningTab() {
           const doneInDay = items.filter((s) => s.done).length;
           const isToday = d.id === todayIso;
           const dayWeather = weatherByDay[d.id];
+          const precipText = dayWeather
+            ? dayWeather.isObserved && typeof dayWeather.precipMm === 'number'
+              ? `${dayWeather.precipMm.toLocaleString(locale, {
+                  maximumFractionDigits: 1,
+                })} mm`
+              : dayWeather.rainPct > 0
+                ? `${dayWeather.rainPct}%`
+                : null
+            : null;
 
           return (
             <article
@@ -277,7 +280,7 @@ export function PlanningTab() {
               <div className="border-b border-[#F2EDE4] bg-[#FAF8F4]/75 px-3.5 py-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                       <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8F7038]">
                         {lang === 'fr' ? 'J' : 'D'}
                         {d.dayNumber} · {dl.weekdayShort} {dl.dateShort}
@@ -287,52 +290,52 @@ export function PlanningTab() {
                           {lang === 'fr' ? 'Aujourd’hui' : 'Today'}
                         </span>
                       )}
+                      {dayWeather && (
+                        <span className="inline-flex items-center gap-1 text-[10.5px] font-light tabular-nums text-[#5F7067]">
+                          <span className="text-[#D4CBB8]" aria-hidden="true">
+                            ·
+                          </span>
+                          <WeatherIcon
+                            kind={dayWeather.kind}
+                            className="h-3 w-3 shrink-0 stroke-[1.6] text-[#B39258]"
+                          />
+                          <span>
+                            {dayWeather.minC}°/{dayWeather.maxC}°
+                          </span>
+                          {precipText && (
+                            <span className="inline-flex items-center gap-0.5 text-[#7A8880]">
+                              <Droplet className="h-2.5 w-2.5 stroke-[1.6] text-[#B39258]/80" />
+                              {precipText}
+                            </span>
+                          )}
+                        </span>
+                      )}
                       {items.length > 0 && (
-                        <span className="text-[10.5px] font-light tabular-nums text-[#5F7067]">
+                        <span className="text-[10.5px] font-light tabular-nums text-[#8A9690]">
                           · {doneInDay}/{items.length}
                         </span>
                       )}
                     </div>
                     {d.title && (
-                      <p className="mt-0.5 truncate text-[12.5px] font-light text-[#5F7067]">
+                      <p className="mt-0.5 truncate text-[12px] font-light text-[#5F7067]">
                         {d.title}
                       </p>
                     )}
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-1">
+                  {canEdit && (
                     <button
                       type="button"
-                      onClick={() => openJournalForDay(d.id)}
-                      aria-label={`${t.nav.carnet} — ${dl.dateShort}`}
-                      title={t.nav.carnet}
-                      className="flex h-7 w-7 items-center justify-center rounded-full border border-[#ECE7DE] bg-white text-[#5F7067] transition hover:border-[#B39258] hover:text-[#143B2B]"
+                      id={`add-step-day-${d.id}`}
+                      onClick={() => openAddStepForDay(d.id)}
+                      aria-label={`${t.addStep} — ${dl.dateShort}`}
+                      title={t.addStep}
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#ECE7DE] bg-white text-[#143B2B] transition hover:border-[#143B2B]"
                     >
-                      <BookOpen className="h-3.5 w-3.5 stroke-[1.5] text-[#B39258]" />
+                      <Plus className="h-3.5 w-3.5 stroke-[1.8] text-[#143B2B]" />
                     </button>
-                    {canEdit && (
-                      <button
-                        type="button"
-                        id={`add-step-day-${d.id}`}
-                        onClick={() => openAddStepForDay(d.id)}
-                        aria-label={`${t.addStep} — ${dl.dateShort}`}
-                        title={t.addStep}
-                        className="flex h-7 w-7 items-center justify-center rounded-full border border-[#ECE7DE] bg-white text-[#143B2B] transition hover:border-[#143B2B]"
-                      >
-                        <Plus className="h-3.5 w-3.5 stroke-[1.8] text-[#143B2B]" />
-                      </button>
-                    )}
-                  </div>
+                  )}
                 </div>
-
-                {dayWeather && (
-                  <WeatherStrip
-                    weather={dayWeather}
-                    lang={lang}
-                    surface="white"
-                    className="mt-2"
-                  />
-                )}
               </div>
 
               {/* Critical day alert banner (e.g. Christmas, Boxing Day) */}

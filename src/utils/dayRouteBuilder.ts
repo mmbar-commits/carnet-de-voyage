@@ -107,12 +107,16 @@ export async function buildDayRouteFromSteps(params: {
     typeof meta.lng === 'number' &&
     Number.isFinite(meta.lng);
 
-  // Filter out pure transit steps that don't represent a distinct destination,
-  // unless all steps are transport.
+  // Transport steps are transit legs between destinations, never map stops themselves
+  const destNorm = meta.destination.trim().toLowerCase();
   const candidateSteps = steps
     .filter((s) => {
-      if (s.kind === 'transport' && !(s.location ?? '').trim()) return false;
-      return getStepSearchQuery(s).length >= 3;
+      if (s.kind === 'transport') return false;
+      const q = getStepSearchQuery(s);
+      if (q.length < 3) return false;
+      // Ignore steps whose location is just the generic city/destination name
+      if (destNorm && q.toLowerCase() === destNorm) return false;
+      return true;
     })
     .slice(0, MAX_ROUTE_STOPS + 4);
 

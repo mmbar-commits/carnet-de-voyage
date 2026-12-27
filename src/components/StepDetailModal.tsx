@@ -326,38 +326,8 @@ export function StepDetailModal({
             {step.title}
           </h2>
 
-          {/* Quick action bar: Done toggle + Booking status + Edit aligned on 1 row */}
-          <div className="mt-3 flex items-center gap-1.5">
-            {canEdit ? (
-              <button
-                type="button"
-                id={`detail-done-btn-${step.id}`}
-                onClick={onToggleDone}
-                aria-pressed={step.done}
-                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1.5 text-[11.5px] font-medium transition ${
-                  step.done
-                    ? 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
-                    : 'border-[#D8CEBE] bg-[#FAF8F4] text-[#143B2B] hover:border-[#143B2B]'
-                }`}
-              >
-                <Check className="h-3.5 w-3.5 stroke-[2.2]" />
-                <span>
-                  {step.done
-                    ? lang === 'fr'
-                      ? 'Fait'
-                      : 'Done'
-                    : lang === 'fr'
-                      ? 'Marquer fait'
-                      : 'Mark done'}
-                </span>
-              </button>
-            ) : step.done ? (
-              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#EEF5F1] px-2.5 py-1 text-[11.5px] font-medium text-[#143B2B]">
-                <Check className="h-3 w-3 stroke-[2.2]" />
-                <span>{lang === 'fr' ? 'Fait' : 'Done'}</span>
-              </span>
-            ) : null}
-
+          {/* Quick action bar: Booking status on the left, compact Done + Edit grouped on the right */}
+          <div className="mt-3 flex items-center justify-between gap-2">
             {canEdit ? (
               <button
                 type="button"
@@ -379,17 +349,41 @@ export function StepDetailModal({
               </span>
             )}
 
-            {canEdit && (
-              <button
-                type="button"
-                id={`detail-edit-btn-${step.id}`}
-                onClick={onEdit}
-                className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#ECE7DE] bg-white px-2.5 py-1.5 text-[11.5px] font-normal text-[#143B2B] transition hover:border-[#B39258]"
-              >
-                <Pencil className="h-3.5 w-3.5 stroke-[1.6] text-[#B39258]" />
-                <span>{t.edit}</span>
-              </button>
-            )}
+            <div className="flex shrink-0 items-center gap-1.5">
+              {canEdit ? (
+                <button
+                  type="button"
+                  id={`detail-done-btn-${step.id}`}
+                  onClick={onToggleDone}
+                  aria-pressed={step.done}
+                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1.5 text-[11.5px] font-medium transition ${
+                    step.done
+                      ? 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
+                      : 'border-[#D8CEBE] bg-[#FAF8F4] text-[#143B2B] hover:border-[#143B2B]'
+                  }`}
+                >
+                  <Check className="h-3.5 w-3.5 stroke-[2.2]" />
+                  <span>{lang === 'fr' ? 'Fait' : 'Done'}</span>
+                </button>
+              ) : step.done ? (
+                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#EEF5F1] px-2.5 py-1 text-[11.5px] font-medium text-[#143B2B]">
+                  <Check className="h-3 w-3 stroke-[2.2]" />
+                  <span>{lang === 'fr' ? 'Fait' : 'Done'}</span>
+                </span>
+              ) : null}
+
+              {canEdit && (
+                <button
+                  type="button"
+                  id={`detail-edit-btn-${step.id}`}
+                  onClick={onEdit}
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#ECE7DE] bg-white px-2.5 py-1.5 text-[11.5px] font-normal text-[#143B2B] transition hover:border-[#B39258]"
+                >
+                  <Pencil className="h-3.5 w-3.5 stroke-[1.6] text-[#B39258]" />
+                  <span>{t.edit}</span>
+                </button>
+              )}
+            </div>
           </div>
           </div>
         </div>

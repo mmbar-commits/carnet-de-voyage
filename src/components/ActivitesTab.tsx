@@ -27,6 +27,7 @@ import type {
   TripTodoItem,
 } from '../types/trip';
 import { getYoungestTravelerAge } from '../utils/compatibility';
+import { TimePickerField } from './TimePickerField';
 
 type ScopeFilter = 'todo' | 'planned' | 'bonus' | 'all';
 type TodoKindFilter = 'all' | 'activite' | 'repas';
@@ -595,12 +596,15 @@ export function ActivitesTab() {
                                   );
                                 })}
                               </select>
-                              <input
-                                type="text"
+                              <TimePickerField
                                 value={targetTime}
-                                onChange={(e) => setTargetTime(e.target.value)}
+                                onChange={setTargetTime}
                                 placeholder="14h30"
-                                className="rounded-lg border border-[#ECE7DE] bg-white px-2.5 py-2 text-[12px] font-normal tabular-nums text-[#143B2B]"
+                                label={lang === 'fr' ? 'Horaire' : 'Time'}
+                                separator="h"
+                                minuteStep={5}
+                                lang={lang}
+                                className="rounded-lg border-[#ECE7DE] px-2.5 py-2 text-[12px] font-normal"
                               />
                             </div>
                             <div className="flex justify-end gap-2">
@@ -757,11 +761,15 @@ export function ActivitesTab() {
                             );
                           })}
                         </select>
-                        <input
-                          type="text"
+                        <TimePickerField
                           value={targetTime}
-                          onChange={(e) => setTargetTime(e.target.value)}
-                          className="rounded-lg border border-[#ECE7DE] bg-white px-2.5 py-2 text-[12px] font-normal text-[#143B2B]"
+                          onChange={setTargetTime}
+                          placeholder="14h30"
+                          label={lang === 'fr' ? 'Horaire' : 'Time'}
+                          separator="h"
+                          minuteStep={5}
+                          lang={lang}
+                          className="rounded-lg border-[#ECE7DE] px-2.5 py-2 text-[12px] font-normal"
                         />
                       </div>
                       <div className="flex justify-end gap-2">

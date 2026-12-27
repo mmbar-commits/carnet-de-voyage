@@ -19,6 +19,7 @@ import {
 } from '../store/sync';
 import { useTrip } from '../store/TripContext';
 import type { FlightDirection, Language, TripFlight } from '../types/trip';
+import { TimePickerField } from './TimePickerField';
 
 interface FlightsCardProps {
   isOpen: boolean;
@@ -673,12 +674,16 @@ export function FlightsCard({ isOpen, onToggle }: FlightsCardProps) {
                   <label className="mb-1 block text-[10.5px] font-normal uppercase tracking-wider text-[#5F7067]">
                     {lang === 'fr' ? 'Heure' : 'Time'}
                   </label>
-                  <input
-                    type="text"
+                  <TimePickerField
                     value={departure}
-                    onChange={(e) => setDeparture(e.target.value)}
+                    onChange={setDeparture}
                     placeholder="13:05"
-                    className="w-full rounded-xl border border-[#ECE7DE] bg-white px-2.5 py-2 text-[12.5px] font-normal tabular-nums text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
+                    label={lang === 'fr' ? 'Heure de départ' : 'Departure time'}
+                    separator=":"
+                    minuteStep={1}
+                    allowClear
+                    lang={lang}
+                    className="border-[#ECE7DE] px-2.5 py-2 text-[12.5px] font-normal"
                   />
                 </div>
               </div>
@@ -700,12 +705,16 @@ export function FlightsCard({ isOpen, onToggle }: FlightsCardProps) {
                   <label className="mb-1 block text-[10.5px] font-normal uppercase tracking-wider text-[#5F7067]">
                     {lang === 'fr' ? 'Heure' : 'Time'}
                   </label>
-                  <input
-                    type="text"
+                  <TimePickerField
                     value={arrival}
-                    onChange={(e) => setArrival(e.target.value)}
+                    onChange={setArrival}
                     placeholder="16:20"
-                    className="w-full rounded-xl border border-[#ECE7DE] bg-white px-2.5 py-2 text-[12.5px] font-normal tabular-nums text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
+                    label={lang === 'fr' ? 'Heure d’arrivée' : 'Arrival time'}
+                    separator=":"
+                    minuteStep={1}
+                    allowClear
+                    lang={lang}
+                    className="border-[#ECE7DE] px-2.5 py-2 text-[12.5px] font-normal"
                   />
                 </div>
               </div>

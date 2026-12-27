@@ -28,6 +28,7 @@ import {
   type PlaceSearchProvider,
   type PlaceSuggestion,
 } from '../utils/placeSearch';
+import { TimePickerField } from './TimePickerField';
 import { TransportModeIcon } from './TransportModeIcon';
 
 interface StepModalProps {
@@ -355,24 +356,32 @@ export function StepModal({
               <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]">
                 {tm.start}
               </label>
-              <input
-                type="text"
+              <TimePickerField
+                id="step-time-start"
                 value={timeStart}
-                onChange={(e) => setTimeStart(e.target.value)}
+                onChange={setTimeStart}
                 placeholder="10h00"
-                className="w-full rounded-xl border border-[#E7E2D8] bg-white px-3 py-2 text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
+                label={tm.start}
+                separator="h"
+                minuteStep={5}
+                lang={lang}
               />
             </div>
             <div>
               <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]">
                 {tm.end}
               </label>
-              <input
-                type="text"
+              <TimePickerField
+                id="step-time-end"
                 value={timeEnd}
-                onChange={(e) => setTimeEnd(e.target.value)}
+                onChange={setTimeEnd}
                 placeholder="12h00"
-                className="w-full rounded-xl border border-[#E7E2D8] bg-white px-3 py-2 text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
+                label={tm.end}
+                separator="h"
+                minuteStep={5}
+                referenceStartTime={timeStart}
+                allowClear
+                lang={lang}
               />
             </div>
           </div>

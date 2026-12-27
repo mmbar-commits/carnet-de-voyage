@@ -724,14 +724,37 @@ export function BudgetTab() {
             : 0;
         const totalPctRef =
           referenceTotal > 0 ? Math.round((totals.total / referenceTotal) * 100) : 0;
-        const paidBarWidth =
-          referenceTotal > 0
-            ? Math.min(100, (totals.paid / referenceTotal) * 100)
+        const barScale = isOverBudget ? totals.total : referenceTotal;
+        const paidWithinAmount =
+          hasBudgetGoal ? Math.min(totals.paid, budgetGoal) : totals.paid;
+        const paidOverAmount =
+          hasBudgetGoal ? Math.max(0, totals.paid - budgetGoal) : 0;
+        const unpaidWithinAmount = hasBudgetGoal
+          ? Math.max(0, Math.min(totals.remaining, budgetGoal - paidWithinAmount))
+          : totals.remaining;
+        const unpaidOverAmount = hasBudgetGoal
+          ? Math.max(0, totals.remaining - unpaidWithinAmount)
+          : 0;
+
+        const paidWithinBarWidth =
+          barScale > 0 ? Math.min(100, (paidWithinAmount / barScale) * 100) : 0;
+        const paidOverBarWidth =
+          barScale > 0 ? Math.min(100 - paidWithinBarWidth, (paidOverAmount / barScale) * 100) : 0;
+        const unpaidWithinBarWidth =
+          barScale > 0
+            ? Math.min(
+                100 - paidWithinBarWidth - paidOverBarWidth,
+                (unpaidWithinAmount / barScale) * 100
+              )
             : 0;
-        const unpaidBarWidth =
-          referenceTotal > 0
-            ? Math.min(100 - paidBarWidth, (totals.remaining / referenceTotal) * 100)
+        const unpaidOverBarWidth =
+          barScale > 0
+            ? Math.min(
+                100 - paidWithinBarWidth - paidOverBarWidth - unpaidWithinBarWidth,
+                (unpaidOverAmount / barScale) * 100
+              )
             : 0;
+        const paidBarWidth = paidWithinBarWidth + paidOverBarWidth;
         const budgetDiff = hasBudgetGoal ? budgetGoal - totals.total : 0;
         const activeCurrencyCode =
           currency === 'trip' || sameCurrency ? tripCurrency : homeCurrency;
@@ -908,18 +931,28 @@ export function BudgetTab() {
                 </span>
               </div>
               <div className="mt-1.5 flex h-[4px] overflow-hidden rounded-full bg-[#ECE7DE]">
-                <div
-                  className={`h-full transition-all duration-300 ${
-                    isOverBudget ? 'bg-[#991B1B]' : 'bg-[#143B2B]'
-                  }`}
-                  style={{ width: `${paidBarWidth}%` }}
-                />
-                {unpaidBarWidth > 0 && (
+                {paidWithinBarWidth > 0 && (
                   <div
-                    className={`h-full transition-all duration-300 ${
-                      isOverBudget ? 'bg-[#E5989B]' : 'bg-[#9DB8AA]'
-                    }`}
-                    style={{ width: `${unpaidBarWidth}%` }}
+                    className="h-full bg-[#143B2B] transition-all duration-300"
+                    style={{ width: `${paidWithinBarWidth}%` }}
+                  />
+                )}
+                {paidOverBarWidth > 0 && (
+                  <div
+                    className="h-full bg-[#991B1B] transition-all duration-300"
+                    style={{ width: `${paidOverBarWidth}%` }}
+                  />
+                )}
+                {unpaidWithinBarWidth > 0 && (
+                  <div
+                    className="h-full bg-[#9DB8AA] transition-all duration-300"
+                    style={{ width: `${unpaidWithinBarWidth}%` }}
+                  />
+                )}
+                {unpaidOverBarWidth > 0 && (
+                  <div
+                    className="h-full bg-[#E5989B] transition-all duration-300"
+                    style={{ width: `${unpaidOverBarWidth}%` }}
                   />
                 )}
               </div>

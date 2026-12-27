@@ -2695,7 +2695,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
           destination: currentState.meta.destination,
           dayNumber: targetDay.dayNumber,
           dateLong: dayLbl.dateLong,
-          dayTitle: targetDay.title,
+          dayTitle: '',
           weather: dayWeather
             ? {
                 tempMin: dayWeather.minC,
@@ -2725,8 +2725,16 @@ export function TripProvider({ children }: { children: ReactNode }) {
           existingNote: currentState.memories[dayId]?.note?.trim() || undefined,
         });
 
+        const nextDayTitle = generated.dayTitle?.trim();
+
         mutate((prev) => ({
           ...prev,
+          days:
+            nextDayTitle && prev.days.length > 0
+              ? prev.days.map((d) =>
+                  d.id === dayId ? { ...d, title: nextDayTitle } : d
+                )
+              : prev.days,
           aiJournals: {
             ...(prev.aiJournals ?? {}),
             [dayId]: {

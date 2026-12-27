@@ -44,6 +44,7 @@ interface JournalRequestBody {
 }
 
 interface GeneratedJournal {
+  dayTitle: string;
   subtitle: string;
   marginQuote: string;
   morning: string;
@@ -103,21 +104,21 @@ function buildPrompt(input: JournalRequestBody): string {
     return `You are the refined editorial writer of "Carnet de Voyage", a private family travel journal with a warm, timeless literary tone (inspired by The Ivy Collection — understated, vivid, personal, never cheesy or overly promotional).
 
 Write the journal page for Day ${input.dayNumber ?? 1} (${input.dateLong || ''}) of the trip "${input.tripTitle || ''}" in ${input.destination || 'the destination'}.
-Day theme: ${input.dayTitle || 'Travel day'}
 Travellers: ${peopleText}
 Weather: ${weatherText}
-${input.existingNote ? `Personal note from travellers: ${input.existingNote}` : ''}
+${input.existingNote ? `Personal note & memories from travellers: ${input.existingNote}` : ''}
 
-Planned steps for this day:
+Actual steps for this day:
 ${stepsText}
 
-Instructions:
+Strict instructions:
 - Write 100% in natural, elegant English.
-- Only reference places, meals, and transports present in the planned steps (do not invent restaurants, monuments, or facts not mentioned).
+- Rely STRICTLY and ONLY on the places, meals, transports, and details present in the steps and personal notes above. NEVER invent or mention any neighborhood, landmark, restaurant, or attraction that is not listed above.
 - If there is no explicit lunch step, gently summarize the midday pause or dining moment based on the schedule without inventing a fake venue name.
 - Keep paragraphs concise and pleasant to read on mobile (2 to 4 sentences per section).
 - Return ONLY a valid JSON object matching this exact schema:
 {
+  "dayTitle": "Crisp, clear title for the day reflecting ONLY the actual steps above (3 to 7 words, no 'Day X' prefix)",
   "subtitle": "Short evocative poetic subtitle for the day (4 to 8 words)",
   "marginQuote": "One short, memorable handwritten-style quote for the page margin (max 12 words, no quotation marks)",
   "morning": "Narrative paragraph covering the morning steps and atmosphere",
@@ -131,21 +132,21 @@ Instructions:
   return `Tu es la plume éditoriale de « Carnet de Voyage », un carnet de voyage privé en famille au style chaleureux, élégant et intemporel (esprit The Ivy Collection — raffiné, vivant, sensible, sans clichés publicitaires).
 
 Rédige la page de journal du Jour ${input.dayNumber ?? 1} (${input.dateLong || ''}) du séjour « ${input.tripTitle || ''} » à ${input.destination || 'destination'}.
-Thème du jour : ${input.dayTitle || 'Journée de voyage'}
 Voyageurs : ${peopleText}
-Météo prévue : ${weatherText}
-${input.existingNote ? `Note personnelle des voyageurs : ${input.existingNote}` : ''}
+Météo : ${weatherText}
+${input.existingNote ? `Notes personnelles et souvenirs des voyageurs : ${input.existingNote}` : ''}
 
-Étapes prévues dans le planning :
+Étapes réelles de la journée dans le planning :
 ${stepsText}
 
 Consignes strictes :
 - Rédige 100 % en français fluide, naturel et élégant.
-- Appuie-toi uniquement sur les lieux, repas et transports présents dans les étapes fournies (n'invente aucun restaurant, musée ou horaire fictif).
-- S'il n'y a pas d'étape repas explicite le midi, évoque sobrement la pause déjeuner du quartier sans inventer de nom d'établissement.
+- Appuie-toi STRICTEMENT et UNIQUEMENT sur les lieux, repas, transports et souvenirs présents ci-dessus. N'invente et ne mentionne JAMAIS un quartier, monument, restaurant ou lieu qui ne figure pas dans les étapes ou les notes fournies.
+- S'il n'y a pas d'étape repas explicite le midi, évoque sobrement la pause déjeuner sans inventer de nom d'établissement.
 - Garde des paragraphes agréables à lire sur mobile (2 à 4 phrases par section).
 - Retourne UNIQUEMENT un objet JSON valide respectant exactement ce schéma :
 {
+  "dayTitle": "Titre court et clair pour la journée reflétant UNIQUEMENT les étapes réelles ci-dessus (3 à 7 mots, sans préfixe 'Jour X')",
   "subtitle": "Court sous-titre évocateur de la journée (4 à 8 mots)",
   "marginQuote": "Une courte phrase manuscrite poétique pour la marge (max 12 mots, sans guillemets)",
   "morning": "Paragraphe racontant la matinée, les trajets et l'ambiance",
@@ -311,7 +312,8 @@ Deno.serve(async (req: Request) => {
     const parsed = JSON.parse(cleaned) as Partial<GeneratedJournal>;
 
     const journal: GeneratedJournal = {
-      subtitle: sanitizeString(parsed.subtitle, body.dayTitle || ''),
+      dayTitle: sanitizeString(parsed.dayTitle, sanitizeString(parsed.subtitle, '')),
+      subtitle: sanitizeString(parsed.subtitle, sanitizeString(parsed.dayTitle, '')),
       marginQuote: sanitizeString(parsed.marginQuote, '').replace(/^[«"“]+|[»"”]+$/g, ''),
       morning: sanitizeString(parsed.morning, ''),
       lunchTitle: sanitizeString(

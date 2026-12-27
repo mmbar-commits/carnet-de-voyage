@@ -16,6 +16,7 @@ import { JOURNAL_CONTENT } from '../data/journal';
 import { getDayLabel, UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
 import type { DayRoute } from '../types/trip';
+import { buildDayRouteFromSteps } from '../utils/dayRouteBuilder';
 import { getDefaultDayIdForTrip } from '../utils/tripDay';
 import { DayRouteMap } from './DayRouteMap';
 import { DaySelector } from './DaySelector';
@@ -247,12 +248,51 @@ export function CarnetTab() {
       )
     : null;
 
-  const activeRoute = defaultEntry?.route ?? fallbackRoute;
-  const externalMapUrl = defaultEntry
-    ? buildExternalRouteUrl(defaultEntry.route)
-    : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-        state.meta.destination
-      )}`;
+  const [dynamicRoute, setDynamicRoute] = useState<DayRoute | null>(null);
+  const dayStepsSignature = useMemo(
+    () =>
+      daySteps
+        .map(
+          (s) =>
+            `${s.id}:${s.title}:${s.location ?? ''}:${s.kind ?? ''}:${s.transportMode ?? ''}`
+        )
+        .join('|'),
+    [daySteps]
+  );
+
+  useEffect(() => {
+    if (daySteps.length === 0) {
+      setDynamicRoute(null);
+      return;
+    }
+    const controller = new AbortController();
+    void buildDayRouteFromSteps({
+      steps: daySteps,
+      meta: state.meta,
+      lang,
+      signal: controller.signal,
+    }).then((route) => {
+      if (!controller.signal.aborted) {
+        setDynamicRoute(route);
+      }
+    });
+    return () => {
+      controller.abort();
+    };
+  }, [day.id, dayStepsSignature, state.meta.destination, state.meta.lat, state.meta.lng, lang]);
+
+  const activeRoute = dynamicRoute ?? fallbackRoute;
+  const hasMultiStopRoute = Boolean(dynamicRoute && dynamicRoute.stops.length > 0);
+  const externalMapUrl =
+    dynamicRoute && dynamicRoute.stops.length >= 2
+      ? buildExternalRouteUrl(dynamicRoute)
+      : dynamicRoute && dynamicRoute.stops.length === 1
+        ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+            dynamicRoute.stops[0].query
+          )}`
+        : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+            state.meta.destination
+          )}`;
 
   const memoryPrompts = state.meta.isLondonDefault
     ? t.journal.prompts
@@ -545,12 +585,12 @@ export function CarnetTab() {
                 <div className="flex items-center gap-2">
                   <MapIcon className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
                   <h3 className="font-editorial text-[22px] font-medium text-[#143B2B]">
-                    {defaultEntry ? t.journal.routeTitle : t.journal.destinationMapTitle}
+                    {hasMultiStopRoute ? t.journal.routeTitle : t.journal.destinationMapTitle}
                   </h3>
                 </div>
                 <p className="mt-0.5 text-[11px] font-light text-[#5F7067]">
-                  {defaultEntry
-                    ? defaultEntry.route.mode === 'w'
+                  {hasMultiStopRoute && activeRoute
+                    ? activeRoute.mode === 'w'
                       ? t.journal.walkHint
                       : t.journal.transitHint
                     : `${state.meta.destination} · ${t.journal.destinationMapHint}`}
@@ -569,15 +609,15 @@ export function CarnetTab() {
               </a>
             </div>
 
-            {defaultEntry && (
+            {hasMultiStopRoute && activeRoute && (
               <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11.5px] font-light text-[#5F7067]">
-                {defaultEntry.route.stops.map((stop, idx) => (
-                  <span key={stop.label} className="inline-flex items-center gap-1">
+                {activeRoute.stops.map((stop, idx) => (
+                  <span key={`${stop.label}-${idx}`} className="inline-flex items-center gap-1">
                     <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#143B2B] text-[9.5px] font-medium text-[#FAF8F4] ring-1 ring-[#B39258]">
                       {idx + 1}
                     </span>
                     <span className="text-[#143B2B]">{stop.label}</span>
-                    {idx < defaultEntry.route.stops.length - 1 && (
+                    {idx < activeRoute.stops.length - 1 && (
                       <span className="text-[#C8BCA6]">→</span>
                     )}
                   </span>

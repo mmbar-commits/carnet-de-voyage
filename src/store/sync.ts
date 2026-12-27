@@ -740,6 +740,7 @@ export interface AiJournalRequestPayload {
 }
 
 export interface AiJournalGeneratedFields {
+  dayTitle?: string;
   subtitle: string;
   marginQuote: string;
   morning: string;
@@ -813,8 +814,17 @@ export async function generateAiJournalRemote(
     );
   }
 
+  const parsedDayTitle =
+    typeof j.dayTitle === 'string' && j.dayTitle.trim().length > 0
+      ? j.dayTitle.trim()
+      : undefined;
+
   return {
-    subtitle: typeof j.subtitle === 'string' ? j.subtitle : payload.dayTitle,
+    dayTitle: parsedDayTitle,
+    subtitle:
+      typeof j.subtitle === 'string' && j.subtitle.trim().length > 0
+        ? j.subtitle.trim()
+        : parsedDayTitle || payload.dayTitle,
     marginQuote: typeof j.marginQuote === 'string' ? j.marginQuote : '',
     morning: typeof j.morning === 'string' ? j.morning : '',
     lunchTitle:

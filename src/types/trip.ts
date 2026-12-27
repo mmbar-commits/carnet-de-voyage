@@ -124,6 +124,7 @@ export interface JournalDayContent {
 
 export interface AiJournalEntry {
   dayId: string;
+  dayTitle?: string;
   subtitle: string;
   marginQuote: string;
   morning: string;

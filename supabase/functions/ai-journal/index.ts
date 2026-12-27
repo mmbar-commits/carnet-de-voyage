@@ -237,6 +237,7 @@ Deno.serve(async (req: Request) => {
     let usedModel = primaryModel;
     let lastStatus = 502;
     let lastErrText = '';
+    let sawBusy = false;
 
     for (let i = 0; i < candidateModels.length; i += 1) {
       const m = candidateModels[i];
@@ -254,6 +255,9 @@ Deno.serve(async (req: Request) => {
         geminiRes = res;
         usedModel = m;
         break;
+      }
+      if (res.status === 429 || res.status === 503) {
+        sawBusy = true;
       }
       lastStatus = res.status;
       lastErrText = await res.text();
@@ -276,11 +280,13 @@ Deno.serve(async (req: Request) => {
     if (!geminiRes) {
       return jsonResponse(
         {
-          error: 'GEMINI_UPSTREAM_ERROR',
+          error: sawBusy ? 'GEMINI_BUSY' : 'GEMINI_UPSTREAM_ERROR',
           status: lastStatus,
           message:
-            lastStatus === 503 || lastStatus === 429
-              ? 'Gemini est momentanément occupé. Réessayez dans quelques secondes.'
+            sawBusy || lastStatus === 503 || lastStatus === 429
+              ? body.language === 'en'
+                ? 'Gemini is temporarily busy. Please try again in a few seconds.'
+                : 'Gemini est momentanément occupé. Réessayez dans quelques secondes.'
               : lastErrText.slice(0, 300),
         },
         502

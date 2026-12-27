@@ -774,6 +774,7 @@ export async function generateAiJournalRemote(
   if (error) {
     let serverMsg = '';
     const ctx = (error as { context?: Response }).context;
+    const httpStatus = ctx?.status;
     if (ctx && typeof ctx.json === 'function') {
       try {
         const errBody = (await ctx.json()) as { message?: string; error?: string };
@@ -782,17 +783,23 @@ export async function generateAiJournalRemote(
         // ignore JSON parse failure
       }
     }
-    const rawMsg = serverMsg || error.message || '';
+    if (serverMsg) {
+      throw new Error(serverMsg);
+    }
+    const rawMsg = error.message || '';
     const lower = rawMsg.toLowerCase();
-    if (
-      lower.includes('failed to send a request') ||
-      lower.includes('not found') ||
-      lower.includes('404')
-    ) {
+    if (httpStatus === 404) {
       throw new Error(
         isFr
-          ? 'Fonction IA « ai-journal » non déployée sur Supabase (ajoutez la clé GEMINI_API_KEY et déployez la fonction).'
-          : 'Supabase Edge Function "ai-journal" is not deployed yet (add GEMINI_API_KEY and deploy the function).'
+          ? 'Fonction IA « ai-journal » introuvable sur Supabase.'
+          : 'Supabase Edge Function "ai-journal" was not found.'
+      );
+    }
+    if (lower.includes('failed to send a request')) {
+      throw new Error(
+        isFr
+          ? 'Connexion momentanément interrompue avec le service IA. Réessayez dans quelques secondes.'
+          : 'Temporary connection issue with the AI service. Please try again in a few seconds.'
       );
     }
     throw new Error(rawMsg || (isFr ? 'Erreur lors de la rédaction IA.' : 'AI drafting failed.'));

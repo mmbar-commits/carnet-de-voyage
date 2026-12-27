@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDown,
@@ -113,8 +113,79 @@ export function StepDetailModal({
   const [editingStepExpense, setEditingStepExpense] = useState<
     StepExpenseItem | undefined
   >(undefined);
+  const [dragY, setDragY] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isClosing, setIsClosing] = useState(false);
+
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const headerRef = useRef<HTMLDivElement | null>(null);
+  const dragStartYRef = useRef<number | null>(null);
+  const dragStartTimeRef = useRef<number>(0);
+  const dragActiveRef = useRef<boolean>(false);
 
   useModalBackHandler(!expenseModalOpen, onClose);
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 1 || isClosing) return;
+    const target = e.target as Node | null;
+    const inHeader = Boolean(headerRef.current && target && headerRef.current.contains(target));
+    const atBodyTop = !bodyRef.current || bodyRef.current.scrollTop <= 1;
+    if (!inHeader && !atBodyTop) return;
+
+    dragStartYRef.current = e.touches[0].clientY;
+    dragStartTimeRef.current = Date.now();
+    dragActiveRef.current = false;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (dragStartYRef.current === null || e.touches.length !== 1) return;
+    const dy = e.touches[0].clientY - dragStartYRef.current;
+
+    if (!dragActiveRef.current) {
+      // Only activate swipe-down if moving downward beyond a tiny dead zone
+      if (dy < 8) {
+        if (dy < -8) {
+          dragStartYRef.current = null;
+        }
+        return;
+      }
+      const target = e.target as Node | null;
+      const inHeader = Boolean(headerRef.current && target && headerRef.current.contains(target));
+      if (!inHeader && bodyRef.current && bodyRef.current.scrollTop > 1) {
+        dragStartYRef.current = null;
+        return;
+      }
+      dragActiveRef.current = true;
+      setIsDragging(true);
+    }
+
+    if (dy > 0) {
+      setDragY(dy);
+    } else {
+      setDragY(0);
+    }
+  };
+
+  const handleTouchEnd = () => {
+    if (dragStartYRef.current === null) return;
+    const elapsed = Math.max(1, Date.now() - dragStartTimeRef.current);
+    const velocity = dragY / elapsed;
+    const shouldClose = dragActiveRef.current && (dragY > 90 || (dragY > 40 && velocity > 0.45));
+
+    dragStartYRef.current = null;
+    dragActiveRef.current = false;
+    setIsDragging(false);
+
+    if (shouldClose) {
+      setIsClosing(true);
+      setDragY(window.innerHeight || 600);
+      window.setTimeout(() => {
+        onClose();
+      }, 180);
+    } else {
+      setDragY(0);
+    }
+  };
 
   const t = UI_TEXT[lang];
   const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
@@ -140,6 +211,8 @@ export function StepDetailModal({
         ? step.expenses.reduce((sum, item) => sum + item.amount, 0)
         : undefined;
 
+  const backdropAlpha = Math.max(0.08, 0.45 * (1 - Math.min(dragY, 320) / 360));
+
   const modalContent = (
     <>
       <div
@@ -147,22 +220,33 @@ export function StepDetailModal({
         aria-modal="true"
         aria-label={step.title}
         id={`step-detail-modal-${step.id}`}
-        className="fixed inset-0 z-50 flex items-end justify-center bg-[#143B2B]/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+        className="fixed inset-0 z-50 flex items-end justify-center p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+        style={{ backgroundColor: `rgba(20, 59, 43, ${backdropAlpha.toFixed(3)})` }}
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose();
         }}
       >
       <div
-        className="flex max-h-[88dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-[#ECE7DE] bg-[#FAF8F4] shadow-2xl sm:rounded-3xl"
+        className={`flex max-h-[88dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-[#ECE7DE] bg-[#FAF8F4] shadow-2xl sm:rounded-3xl ${
+          isDragging ? 'transition-none' : 'transition-transform duration-200 ease-out'
+        }`}
+        style={{
+          transform: dragY > 0 ? `translateY(${dragY}px)` : undefined,
+        }}
         onClick={(e) => e.stopPropagation()}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
       >
-        {/* Top drag handle (mobile visual cue) */}
-        <div className="flex justify-center pt-2.5 sm:hidden">
-          <span className="h-1 w-10 rounded-full bg-[#D8CEBE]" />
-        </div>
+        {/* Top drag handle + Header (always draggable to dismiss) */}
+        <div ref={headerRef} className="bg-white">
+          <div className="flex cursor-grab justify-center pt-2.5 pb-1 touch-none active:cursor-grabbing sm:hidden">
+            <span className="h-1 w-10 rounded-full bg-[#D8CEBE]" />
+          </div>
 
-        {/* Header */}
-        <div className="border-b border-[#ECE7DE] bg-white px-5 pt-3.5 pb-4">
+          {/* Header */}
+          <div className="border-b border-[#ECE7DE] px-5 pt-2.5 pb-4 sm:pt-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex flex-wrap items-center gap-1.5">
               {day && dayLbl && (
@@ -284,10 +368,14 @@ export function StepDetailModal({
               </button>
             )}
           </div>
+          </div>
         </div>
 
         {/* Scrollable Body */}
-        <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 py-4">
+        <div
+          ref={bodyRef}
+          className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 py-4"
+        >
           {/* Location & Maps */}
           {step.location && (
             <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#ECE7DE] bg-white px-3.5 py-3">

@@ -3,8 +3,11 @@ import { createPortal } from 'react-dom';
 import { Loader2, MapPin, Trash2, X } from 'lucide-react';
 import { formatCurrencyAmount } from '../data/currencies';
 import {
+  getRecentTransportModes,
   getTransportModeLabel,
   isValidTransportMode,
+  matchTransportModeLabel,
+  recordRecentTransportMode,
   TRANSPORT_MODES,
 } from '../data/transports';
 import {
@@ -71,6 +74,17 @@ export function StepModal({
   const [title, setTitle] = useState(initialStep?.title ?? '');
   const [location, setLocation] = useState(initialStep?.location ?? '');
   const [transport, setTransport] = useState(initialStep?.transport ?? '');
+  const [recentModes, setRecentModes] = useState<TransportMode[]>(() =>
+    getRecentTransportModes()
+  );
+  const matchedAccessMode = useMemo(
+    () => matchTransportModeLabel(transport),
+    [transport]
+  );
+  const [customAccessOpen, setCustomAccessOpen] = useState<boolean>(() => {
+    const raw = (initialStep?.transport ?? '').trim();
+    return Boolean(raw && !matchTransportModeLabel(raw));
+  });
   const [description, setDescription] = useState(initialStep?.description ?? '');
   const [bookingStatus, setBookingStatus] = useState<BookingStatus>(
     initialStep?.bookingStatus ?? 'entree_libre'
@@ -210,6 +224,14 @@ export function StepModal({
     const defaultDesc = isTransport
       ? tm.defaultTransportDescription
       : tm.defaultDescription;
+
+    if (isTransport) {
+      recordRecentTransportMode(transportMode);
+    } else if (matchedAccessMode) {
+      recordRecentTransportMode(matchedAccessMode);
+    } else if (customAccessOpen && transport.trim()) {
+      recordRecentTransportMode('autre');
+    }
 
     onSave({
       dayId,
@@ -480,21 +502,84 @@ export function StepModal({
               )}
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]">
+              <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]">
                 {isTransport ? tm.transportDetailsLabel : tm.accessLabel}
               </label>
-              <input
-                id="step-transport-input"
-                type="text"
-                value={transport}
-                onChange={(e) => setTransport(e.target.value)}
-                placeholder={
-                  isTransport
-                    ? tm.transportDetailsPlaceholder
-                    : tm.accessPlaceholder
-                }
-                className="w-full rounded-xl border border-[#E7E2D8] bg-white px-3 py-2 text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
-              />
+              {isTransport ? (
+                <input
+                  id="step-transport-input"
+                  type="text"
+                  value={transport}
+                  onChange={(e) => setTransport(e.target.value)}
+                  placeholder={tm.transportDetailsPlaceholder}
+                  className="w-full rounded-xl border border-[#E7E2D8] bg-white px-3 py-2 text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
+                />
+              ) : (
+                <div className="space-y-2">
+                  <div
+                    id="step-access-mode-carousel"
+                    className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5"
+                  >
+                    {recentModes.map((modeId) => {
+                      const isOther = modeId === 'autre';
+                      const active = isOther
+                        ? customAccessOpen || matchedAccessMode === 'autre'
+                        : matchedAccessMode === modeId && !customAccessOpen;
+                      return (
+                        <button
+                          key={modeId}
+                          id={`step-access-mode-${modeId}`}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => {
+                            if (isOther) {
+                              if (customAccessOpen) {
+                                setCustomAccessOpen(false);
+                                if (!matchedAccessMode) setTransport('');
+                              } else {
+                                setCustomAccessOpen(true);
+                                if (matchedAccessMode) setTransport('');
+                              }
+                              return;
+                            }
+                            if (active) {
+                              setTransport('');
+                              setCustomAccessOpen(false);
+                            } else {
+                              setTransport(getTransportModeLabel(modeId, lang));
+                              setCustomAccessOpen(false);
+                              setRecentModes(recordRecentTransportMode(modeId));
+                            }
+                          }}
+                          className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-[12px] font-medium transition ${
+                            active
+                              ? 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
+                              : 'border-[#E7E2D8] bg-white text-[#4C6358] hover:border-[#B39258] hover:text-[#143B2B]'
+                          }`}
+                        >
+                          <TransportModeIcon
+                            mode={modeId}
+                            className={`h-3.5 w-3.5 shrink-0 stroke-[1.7] ${
+                              active ? 'text-[#D7BD8A]' : 'text-[#B39258]'
+                            }`}
+                          />
+                          <span>{getTransportModeLabel(modeId, lang)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {customAccessOpen && (
+                    <input
+                      id="step-transport-input"
+                      type="text"
+                      value={transport}
+                      onChange={(e) => setTransport(e.target.value)}
+                      placeholder={tm.accessPlaceholder}
+                      className="w-full rounded-xl border border-[#E7E2D8] bg-white px-3 py-2 text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
+                    />
+                  )}
+                </div>
+              )}
             </div>
           </div>
 

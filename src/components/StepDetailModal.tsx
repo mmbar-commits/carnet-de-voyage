@@ -141,14 +141,17 @@ export function StepDetailModal({
         : undefined;
 
   const modalContent = (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={step.title}
-      id={`step-detail-modal-${step.id}`}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#143B2B]/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
-      onClick={onClose}
-    >
+    <>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={step.title}
+        id={`step-detail-modal-${step.id}`}
+        className="fixed inset-0 z-50 flex items-end justify-center bg-[#143B2B]/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
       <div
         className="flex max-h-[88dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-[#ECE7DE] bg-[#FAF8F4] shadow-2xl sm:rounded-3xl"
         onClick={(e) => e.stopPropagation()}
@@ -522,6 +525,7 @@ export function StepDetailModal({
           )}
         </div>
       </div>
+      </div>
 
       {expenseModalOpen &&
         (() => {
@@ -592,7 +596,7 @@ export function StepDetailModal({
             />
           );
         })()}
-    </div>
+    </>
   );
 
   return typeof document !== 'undefined'

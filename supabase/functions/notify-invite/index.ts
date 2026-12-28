@@ -15,6 +15,7 @@ const CORS_HEADERS: Record<string, string> = {
 interface NotifyBody {
   event?:
     | 'invite'
+    | 'invite_accepted'
     | 'step_added'
     | 'flight_saved'
     | 'trip_updated'
@@ -222,6 +223,7 @@ Deno.serve(async (req: Request) => {
   }
 
   const eventType =
+    body.event === 'invite_accepted' ||
     body.event === 'step_added' ||
     body.event === 'flight_saved' ||
     body.event === 'trip_updated' ||
@@ -543,6 +545,128 @@ Deno.serve(async (req: Request) => {
     });
 
     const stats = await dispatchPushBatch(adminClient, target.rows, payload);
+    return jsonResponse(stats, 200);
+  }
+
+  // -------------------------------------------------------------------------
+  // Case 1d: Invited member accepted invitation -> notify trip Admin(s)
+  // -------------------------------------------------------------------------
+  if (eventType === 'invite_accepted') {
+    const { data: isMember, error: memberErr } = await userClient.rpc('is_trip_member', {
+      p_code: familyCode,
+    });
+    if (memberErr || !isMember) {
+      return jsonResponse({ error: 'Caller is not a member of this trip' }, 403);
+    }
+
+    // Resolve trip title from trip_sync if not supplied
+    let resolvedTripTitle = (body.tripTitle ?? '').trim();
+    if (!resolvedTripTitle) {
+      try {
+        const { data: syncRow } = await adminClient
+          .from('trip_sync')
+          .select('payload')
+          .eq('family_code', familyCode)
+          .maybeSingle();
+        const metaTitle = (syncRow?.payload as { meta?: { title?: string } } | null)?.meta?.title;
+        if (typeof metaTitle === 'string' && metaTitle.trim()) {
+          resolvedTripTitle = metaTitle.trim();
+        }
+      } catch {
+        // Fallback to familyCode
+      }
+    }
+    if (!resolvedTripTitle) resolvedTripTitle = familyCode;
+
+    // Find all admins of this trip (excluding caller if they are themselves an admin)
+    const { data: adminMembers, error: adminsErr } = await adminClient
+      .from('trip_members')
+      .select('email, user_id, role')
+      .eq('family_code', familyCode)
+      .eq('role', 'admin');
+
+    if (adminsErr) {
+      return jsonResponse({ error: adminsErr.message }, 500);
+    }
+
+    const otherAdmins = ((adminMembers ?? []) as MemberRow[]).filter((m) => {
+      const mEmail = (m.email || '').trim().toLowerCase();
+      if (m.user_id && m.user_id === callerId) return false;
+      if (callerEmail && mEmail === callerEmail) return false;
+      return Boolean(m.user_id || mEmail);
+    });
+
+    if (otherAdmins.length === 0) {
+      return jsonResponse({ sent: 0, reason: 'no_other_admins' }, 200);
+    }
+
+    const adminUserIds = Array.from(
+      new Set(
+        otherAdmins
+          .map((m) => m.user_id)
+          .filter((id): id is string => Boolean(id))
+      )
+    );
+    const adminEmails = Array.from(
+      new Set(
+        otherAdmins
+          .map((m) => (m.email || '').trim().toLowerCase())
+          .filter(Boolean)
+      )
+    );
+
+    const subMap = new Map<string, PushSubRow>();
+    if (adminUserIds.length > 0) {
+      const { data: byUid } = await adminClient
+        .from('push_subscriptions')
+        .select('id, endpoint, p256dh, auth')
+        .in('user_id', adminUserIds);
+      for (const row of (byUid ?? []) as PushSubRow[]) {
+        subMap.set(row.id, row);
+      }
+    }
+    for (const email of adminEmails) {
+      const { data: byEmail } = await adminClient
+        .from('push_subscriptions')
+        .select('id, endpoint, p256dh, auth')
+        .ilike('email', email);
+      for (const row of (byEmail ?? []) as PushSubRow[]) {
+        subMap.set(row.id, row);
+      }
+    }
+
+    const adminSubs = Array.from(subMap.values());
+    if (adminSubs.length === 0) {
+      return jsonResponse({ sent: 0, reason: 'no_admin_subscriptions' }, 200);
+    }
+
+    const role = body.role ?? 'viewer';
+    const roleLabelFr =
+      role === 'admin' ? 'Admin' : role === 'editor' ? 'Éditeur' : 'Lecteur';
+    const roleLabelEn =
+      role === 'admin' ? 'Admin' : role === 'editor' ? 'Editor' : 'Viewer';
+
+    const title =
+      lang === 'en'
+        ? `Invitation accepted — ${resolvedTripTitle}`
+        : `Invitation acceptée — ${resolvedTripTitle}`;
+    const message =
+      lang === 'en'
+        ? `${actorName} (${callerEmail}) joined "${resolvedTripTitle}" as ${roleLabelEn}.`
+        : `${actorName} (${callerEmail}) a accepté l’invitation sur « ${resolvedTripTitle} » (${roleLabelFr}).`;
+
+    const appUrl = `https://mmbar-commits.github.io/carnet-de-voyage/?trip=${encodeURIComponent(
+      familyCode
+    )}&tab=infos`;
+
+    const payload = JSON.stringify({
+      title,
+      body: message,
+      url: appUrl,
+      tag: `invite-accepted-${familyCode}-${callerId}`,
+    });
+
+    const stats = await dispatchPushBatch(adminClient, adminSubs, payload);
     return jsonResponse(stats, 200);
   }
 

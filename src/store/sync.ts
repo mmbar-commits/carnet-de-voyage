@@ -264,6 +264,63 @@ function isMissingSchemaError(message: string): boolean {
   );
 }
 
+const notifiedAcceptedInvites = new Set<string>();
+
+async function linkMyMembershipsAndNotifyAdmins(
+  client: SupabaseClient,
+  authUser: AuthUser
+): Promise<{
+  linkedRows: unknown;
+  error: { message: string } | null;
+}> {
+  // 1. Check which invitations for this user are still pending (user_id IS NULL)
+  let pendingBefore: { family_code: string; role: string }[] = [];
+  if (authUser.email) {
+    try {
+      const { data: pending } = await client
+        .from('trip_members')
+        .select('family_code, role')
+        .ilike('email', authUser.email)
+        .is('user_id', null);
+      if (Array.isArray(pending)) {
+        pendingBefore = pending.filter(
+          (r): r is { family_code: string; role: string } =>
+            Boolean(r && typeof r.family_code === 'string')
+        );
+      }
+    } catch {
+      // Non-blocking: still proceed with linking
+    }
+  }
+
+  // 2. Link all pending invitations to auth.uid()
+  const { data: linkedRows, error: linkErr } = await client.rpc(
+    'link_my_trip_memberships'
+  );
+
+  // 3. Notify trip Admins once for each newly accepted invitation
+  if (!linkErr && pendingBefore.length > 0) {
+    const lang: 'fr' | 'en' =
+      typeof navigator !== 'undefined' && navigator.language?.toLowerCase().startsWith('en')
+        ? 'en'
+        : 'fr';
+    for (const row of pendingBefore) {
+      const code = normalizeFamilyCode(row.family_code);
+      if (!code) continue;
+      const dedupeKey = `${authUser.id}:${code}`;
+      if (notifiedAcceptedInvites.has(dedupeKey)) continue;
+      notifiedAcceptedInvites.add(dedupeKey);
+      void sendInviteAcceptedNotificationRemote({
+        familyCode: code,
+        role: normalizeMemberRole(row.role),
+        language: lang,
+      });
+    }
+  }
+
+  return { linkedRows, error: linkErr };
+}
+
 export async function resolveTripAccess(
   familyCode: string,
   authUser: AuthUser | null
@@ -299,8 +356,9 @@ export async function resolveTripAccess(
   }
 
   // Link any pending email invitations to this authenticated user
-  const { data: linkedRows, error: linkErr } = await client.rpc(
-    'link_my_trip_memberships'
+  const { linkedRows, error: linkErr } = await linkMyMembershipsAndNotifyAdmins(
+    client,
+    authUser
   );
 
   if (linkErr) {
@@ -376,8 +434,9 @@ export async function fetchMyTripsCatalog(
     return { sqlReady: true, memberships: [], trips: [], statesByCode: {} };
   }
 
-  const { data: linkedRows, error: linkErr } = await client.rpc(
-    'link_my_trip_memberships'
+  const { linkedRows, error: linkErr } = await linkMyMembershipsAndNotifyAdmins(
+    client,
+    authUser
   );
 
   if (linkErr) {
@@ -897,6 +956,22 @@ export async function sendInviteNotificationRemote(payload: {
     });
   } catch {
     // Non-blocking: invitation is already saved in trip_members
+  }
+}
+
+export async function sendInviteAcceptedNotificationRemote(payload: {
+  familyCode: string;
+  role: MemberRole;
+  language: 'fr' | 'en';
+}): Promise<void> {
+  const client = await getSupabaseClient();
+  if (!client) return;
+  try {
+    await client.functions.invoke('notify-invite', {
+      body: { event: 'invite_accepted', ...payload },
+    });
+  } catch {
+    // Non-blocking: membership is already linked in trip_members
   }
 }
 

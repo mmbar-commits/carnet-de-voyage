@@ -190,7 +190,14 @@ interface TripContextValue {
   clearHubNotice: () => void;
   openTrip: (tripId: string) => void;
   closeActiveTrip: () => void;
-  joinTripByCode: (rawCode: string) => Promise<{ ok: boolean; error?: string }>;
+  joinTripByCode: (
+    rawCode: string
+  ) => Promise<{
+    ok: boolean;
+    error?: string;
+    isPrivateDenied?: boolean;
+    normalizedCode?: string;
+  }>;
   tripsModalOpen: boolean;
   setTripsModalOpen: (open: boolean) => void;
   switchTrip: (tripId: string) => void;
@@ -1000,7 +1007,14 @@ export function TripProvider({ children }: { children: ReactNode }) {
   }, [authRequired, loadAuthorizedCatalog]);
 
   const joinTripByCode = useCallback(
-    async (rawCode: string): Promise<{ ok: boolean; error?: string }> => {
+    async (
+      rawCode: string
+    ): Promise<{
+      ok: boolean;
+      error?: string;
+      isPrivateDenied?: boolean;
+      normalizedCode?: string;
+    }> => {
       const normalized = normalizeFamilyCode(rawCode);
       if (!normalized) {
         return {
@@ -1036,10 +1050,12 @@ export function TripProvider({ children }: { children: ReactNode }) {
         if (access.role === 'none') {
           return {
             ok: false,
+            isPrivateDenied: true,
+            normalizedCode: normalized,
             error:
               lang === 'fr'
-                ? `Accès refusé pour « ${normalized} ». Ce voyage est privé — demandez à un Admin d’inviter votre adresse (${currentUser.email}).`
-                : `Access denied for "${normalized}". This trip is private — ask an Admin to invite your email (${currentUser.email}).`,
+                ? `Ce voyage (« ${normalized} ») est privé. Envoyez une demande d’accès à son Admin avec votre adresse (${currentUser.email}).`
+                : `This trip ("${normalized}") is private. Send an access request to its Admin with your email (${currentUser.email}).`,
           };
         }
 

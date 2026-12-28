@@ -1038,6 +1038,130 @@ export async function sendTripUpdatedNotificationRemote(payload: {
   }
 }
 
+export interface TripJoinRequest {
+  id: string;
+  familyCode: string;
+  tripTitle: string;
+  requesterId: string;
+  requesterEmail: string;
+  requesterName: string;
+  createdAt: string;
+}
+
+export async function requestJoinTripRemote(
+  familyCode: string,
+  language: 'fr' | 'en'
+): Promise<{ ok: boolean; tripTitle?: string; error?: string }> {
+  const client = await getSupabaseClient();
+  const normalized = normalizeFamilyCode(familyCode);
+  if (!client || !normalized) {
+    return {
+      ok: false,
+      error: language === 'fr' ? 'Connexion Supabase indisponible.' : 'Supabase connection unavailable.',
+    };
+  }
+  try {
+    const { data, error } = await client.functions.invoke('notify-invite', {
+      body: {
+        event: 'request_join',
+        familyCode: normalized,
+        language,
+      },
+    });
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    const res = data as { ok?: boolean; tripTitle?: string; error?: string } | null;
+    if (!res?.ok) {
+      return { ok: false, error: res?.error || 'REQUEST_FAILED' };
+    }
+    return { ok: true, tripTitle: res.tripTitle };
+  } catch (err: unknown) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'REQUEST_FAILED',
+    };
+  }
+}
+
+export async function listJoinRequestsRemote(
+  familyCode: string
+): Promise<TripJoinRequest[]> {
+  const client = await getSupabaseClient();
+  const normalized = normalizeFamilyCode(familyCode);
+  if (!client || !normalized) return [];
+  try {
+    const { data, error } = await client.functions.invoke('notify-invite', {
+      body: {
+        event: 'list_join_requests',
+        familyCode: normalized,
+      },
+    });
+    if (error || !data || !Array.isArray((data as { requests?: unknown }).requests)) {
+      return [];
+    }
+    return (data as { requests: TripJoinRequest[] }).requests;
+  } catch {
+    return [];
+  }
+}
+
+export async function approveJoinRequestRemote(
+  familyCode: string,
+  requesterEmail: string,
+  role: MemberRole,
+  language: 'fr' | 'en',
+  tripTitle?: string
+): Promise<{ ok: boolean; error?: string }> {
+  const client = await getSupabaseClient();
+  const normalized = normalizeFamilyCode(familyCode);
+  if (!client || !normalized) {
+    return { ok: false, error: 'Supabase unavailable' };
+  }
+  try {
+    const { data, error } = await client.functions.invoke('notify-invite', {
+      body: {
+        event: 'approve_join_request',
+        familyCode: normalized,
+        requesterEmail: requesterEmail.trim().toLowerCase(),
+        role,
+        tripTitle,
+        language,
+      },
+    });
+    if (error) return { ok: false, error: error.message };
+    const res = data as { ok?: boolean; error?: string } | null;
+    return res?.ok ? { ok: true } : { ok: false, error: res?.error || 'APPROVE_FAILED' };
+  } catch (err: unknown) {
+    return { ok: false, error: err instanceof Error ? err.message : 'APPROVE_FAILED' };
+  }
+}
+
+export async function rejectJoinRequestRemote(
+  familyCode: string,
+  requesterEmail: string
+): Promise<{ ok: boolean; error?: string }> {
+  const client = await getSupabaseClient();
+  const normalized = normalizeFamilyCode(familyCode);
+  if (!client || !normalized) {
+    return { ok: false, error: 'Supabase unavailable' };
+  }
+  try {
+    const { data, error } = await client.functions.invoke('notify-invite', {
+      body: {
+        event: 'reject_join_request',
+        familyCode: normalized,
+        requesterEmail: requesterEmail.trim().toLowerCase(),
+      },
+    });
+    if (error) return { ok: false, error: error.message };
+    const res = data as { ok?: boolean; error?: string } | null;
+    return res?.ok ? { ok: true } : { ok: false, error: res?.error || 'REJECT_FAILED' };
+  } catch (err: unknown) {
+    return { ok: false, error: err instanceof Error ? err.message : 'REJECT_FAILED' };
+  }
+}
+
 export interface TestPushResult {
   sent: number;
   total: number;

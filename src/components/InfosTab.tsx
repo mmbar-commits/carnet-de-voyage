@@ -61,12 +61,16 @@ import {
   unsubscribeFromWebPush,
 } from '../store/push';
 import {
+  approveJoinRequestRemote,
   deletePushSubscriptionRemote,
   isSupabaseConfigured,
+  listJoinRequestsRemote,
   listRegisteredPushUsersRemote,
+  rejectJoinRequestRemote,
   savePushSubscriptionRemote,
   sendTestPushNotificationRemote,
   type RegisteredPushUser,
+  type TripJoinRequest,
 } from '../store/sync';
 
 import {
@@ -162,6 +166,7 @@ export function InfosTab() {
     inviteMember,
     changeMemberRole,
     removeMember,
+    refreshAccess,
     toggleChecklistItem,
     addChecklistItem,
     deleteChecklistItem,
@@ -362,6 +367,99 @@ export function InfosTab() {
     authUser?.email &&
       DEVELOPER_EMAILS.includes(authUser.email.trim().toLowerCase())
   );
+
+  // Pending join requests (visible & actionable for trip Admins)
+  const [joinRequests, setJoinRequests] = useState<TripJoinRequest[]>([]);
+  const [joinRequestBusyEmail, setJoinRequestBusyEmail] = useState<string | null>(null);
+  const [joinRequestFeedback, setJoinRequestFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (
+      !supabaseReady ||
+      !authUser ||
+      tripRole !== 'admin' ||
+      !syncStatus.familyCode
+    ) {
+      setJoinRequests([]);
+      return;
+    }
+    let active = true;
+    void listJoinRequestsRemote(syncStatus.familyCode).then((reqs) => {
+      if (!active) return;
+      setJoinRequests(reqs);
+    });
+    return () => {
+      active = false;
+    };
+  }, [supabaseReady, authUser, tripRole, syncStatus.familyCode, openSections.members]);
+
+  const handleApproveJoinRequest = async (
+    req: TripJoinRequest,
+    role: MemberRole
+  ) => {
+    if (!syncStatus.familyCode || joinRequestBusyEmail) return;
+    setJoinRequestBusyEmail(req.requesterEmail);
+    setJoinRequestFeedback(null);
+    try {
+      const res = await approveJoinRequestRemote(
+        syncStatus.familyCode,
+        req.requesterEmail,
+        role,
+        lang,
+        state.meta.title
+      );
+      if (res.ok) {
+        setJoinRequests((prev) =>
+          prev.filter(
+            (r) => r.requesterEmail.toLowerCase() !== req.requesterEmail.toLowerCase()
+          )
+        );
+        await refreshAccess();
+        setJoinRequestFeedback(
+          lang === 'fr'
+            ? `${req.requesterName} (${req.requesterEmail}) a été ajouté(e) au voyage.`
+            : `${req.requesterName} (${req.requesterEmail}) has been added to the trip.`
+        );
+      } else {
+        setJoinRequestFeedback(
+          res.error ||
+            (lang === 'fr'
+              ? 'Impossible d’accepter cette demande.'
+              : 'Unable to approve this request.')
+        );
+      }
+    } finally {
+      setJoinRequestBusyEmail(null);
+    }
+  };
+
+  const handleRejectJoinRequest = async (req: TripJoinRequest) => {
+    if (!syncStatus.familyCode || joinRequestBusyEmail) return;
+    setJoinRequestBusyEmail(req.requesterEmail);
+    setJoinRequestFeedback(null);
+    try {
+      const res = await rejectJoinRequestRemote(
+        syncStatus.familyCode,
+        req.requesterEmail
+      );
+      if (res.ok) {
+        setJoinRequests((prev) =>
+          prev.filter(
+            (r) => r.requesterEmail.toLowerCase() !== req.requesterEmail.toLowerCase()
+          )
+        );
+      } else {
+        setJoinRequestFeedback(
+          res.error ||
+            (lang === 'fr'
+              ? 'Impossible de refuser cette demande.'
+              : 'Unable to reject this request.')
+        );
+      }
+    } finally {
+      setJoinRequestBusyEmail(null);
+    }
+  };
 
   useEffect(() => {
     if (!pushSupported) return;
@@ -2448,7 +2546,22 @@ export function InfosTab() {
                   {t.auth.membersSectionTitle}
                 </h3>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                {tripRole === 'admin' && joinRequests.length > 0 && (
+                  <span
+                    id="infos-members-pending-badge"
+                    className="rounded-full bg-[#B39258] px-2 py-0.5 text-[10px] font-medium text-white"
+                  >
+                    {joinRequests.length}{' '}
+                    {lang === 'fr'
+                      ? joinRequests.length > 1
+                        ? 'demandes'
+                        : 'demande'
+                      : joinRequests.length > 1
+                        ? 'requests'
+                        : 'request'}
+                  </span>
+                )}
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10.5px] font-normal ${
                     tripRole === 'admin'
@@ -2635,6 +2748,91 @@ export function InfosTab() {
                     {/* Case 5b: Admin management panel */}
                     {membersSqlReady && tripRole === 'admin' && (
                       <div className="space-y-3">
+                        {/* Pending access requests from users who entered the trip code */}
+                        {joinRequests.length > 0 && (
+                          <div
+                            id="infos-join-requests-card"
+                            className="space-y-2 rounded-xl border border-[#E2D6BE] bg-[#F8F3E9] p-3"
+                          >
+                            <p className="text-[11px] font-medium uppercase tracking-wider text-[#8F7038]">
+                              {lang === 'fr'
+                                ? `Demandes d’accès en attente (${joinRequests.length})`
+                                : `Pending access requests (${joinRequests.length})`}
+                            </p>
+                            <ul className="space-y-2">
+                              {joinRequests.map((req) => {
+                                const isBusy =
+                                  joinRequestBusyEmail === req.requesterEmail;
+                                return (
+                                  <li
+                                    key={req.id}
+                                    className="space-y-2 rounded-xl border border-[#ECE7DE] bg-white p-2.5"
+                                  >
+                                    <div className="min-w-0">
+                                      <p className="truncate text-[12.5px] font-medium text-[#143B2B]">
+                                        {req.requesterName}
+                                      </p>
+                                      <p className="truncate text-[11px] font-light text-[#5F7067]">
+                                        {req.requesterEmail}
+                                      </p>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(joinRequestBusyEmail)}
+                                        onClick={() =>
+                                          void handleApproveJoinRequest(req, 'viewer')
+                                        }
+                                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#143B2B] px-2.5 py-1.5 text-[11px] font-normal text-[#FAF8F4] transition hover:bg-[#1E543E] disabled:opacity-50"
+                                      >
+                                        {isBusy ? (
+                                          <Loader2 className="h-3 w-3 animate-spin" />
+                                        ) : (
+                                          <Check className="h-3 w-3 text-[#D7BD8A]" />
+                                        )}
+                                        <span>
+                                          {lang === 'fr' ? 'Lecteur' : 'Viewer'}
+                                        </span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(joinRequestBusyEmail)}
+                                        onClick={() =>
+                                          void handleApproveJoinRequest(req, 'editor')
+                                        }
+                                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[#143B2B]/25 bg-[#EDF5F0] px-2.5 py-1.5 text-[11px] font-normal text-[#143B2B] transition hover:border-[#143B2B] disabled:opacity-50"
+                                      >
+                                        <Check className="h-3 w-3 text-[#143B2B]" />
+                                        <span>
+                                          {lang === 'fr' ? 'Éditeur' : 'Editor'}
+                                        </span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={Boolean(joinRequestBusyEmail)}
+                                        onClick={() => void handleRejectJoinRequest(req)}
+                                        aria-label={lang === 'fr' ? 'Refuser' : 'Reject'}
+                                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#EBD6D8] bg-[#FCF5F5] px-2.5 py-1.5 text-[11px] font-normal text-[#7C2D36] transition hover:border-[#7C2D36]/50 disabled:opacity-50"
+                                      >
+                                        <X className="h-3 w-3" />
+                                        <span>
+                                          {lang === 'fr' ? 'Refuser' : 'Reject'}
+                                        </span>
+                                      </button>
+                                    </div>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </div>
+                        )}
+
+                        {joinRequestFeedback && (
+                          <p className="rounded-xl border border-[#C6DFD2] bg-[#EDF5F0] px-3 py-2 text-[11.5px] font-light text-[#143B2B]">
+                            {joinRequestFeedback}
+                          </p>
+                        )}
+
                         <p className="text-[11px] font-normal uppercase tracking-wider text-[#8F7038]">
                           {t.auth.membersHeading} ({tripMembers.length})
                         </p>

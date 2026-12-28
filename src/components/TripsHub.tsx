@@ -1,11 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import {
+  Check,
   ChevronDown,
   ChevronRight,
   Compass,
   KeyRound,
+  Loader2,
   LogOut,
   Plus,
+  Send,
   X,
 } from 'lucide-react';
 import {
@@ -13,6 +16,7 @@ import {
   DEFAULT_LONDON_TRIP_ID,
 } from '../data/tripFactory';
 import { UI_TEXT } from '../i18n/translations';
+import { requestJoinTripRemote } from '../store/sync';
 import { useTrip } from '../store/TripContext';
 import type { MemberRole, TripSummary } from '../types/trip';
 import { CreateTripWizard } from './CreateTripWizard';
@@ -38,6 +42,12 @@ export function TripsHub() {
   const [joinCode, setJoinCode] = useState('');
   const [joinBusy, setJoinBusy] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
+  const [requestableCode, setRequestableCode] = useState<string | null>(null);
+  const [requestBusy, setRequestBusy] = useState(false);
+  const [requestSentInfo, setRequestSentInfo] = useState<{
+    code: string;
+    tripTitle: string;
+  } | null>(null);
 
   const getRoleLabel = (role?: MemberRole) => {
     if (!role) return null;
@@ -71,10 +81,15 @@ export function TripsHub() {
 
     setJoinBusy(true);
     setJoinError(null);
+    setRequestableCode(null);
+    setRequestSentInfo(null);
     try {
       const res = await joinTripByCode(cleaned);
       if (!res.ok) {
         setJoinError(res.error || 'Access denied');
+        if (res.isPrivateDenied) {
+          setRequestableCode(res.normalizedCode || cleaned.toUpperCase());
+        }
         return;
       }
       setJoinCode('');
@@ -84,8 +99,52 @@ export function TripsHub() {
     }
   };
 
+  const handleSendJoinRequest = async () => {
+    if (!requestableCode) return;
+    setRequestBusy(true);
+    try {
+      const res = await requestJoinTripRemote(requestableCode, lang);
+      if (!res.ok) {
+        if (res.error === 'TRIP_NOT_FOUND') {
+          setJoinError(
+            lang === 'fr'
+              ? `Aucun voyage trouvé pour le code « ${requestableCode} ».`
+              : `No trip found for code "${requestableCode}".`
+          );
+          setRequestableCode(null);
+          return;
+        }
+        if (res.error === 'ALREADY_MEMBER') {
+          const retry = await joinTripByCode(requestableCode);
+          if (retry.ok) {
+            setJoinCode('');
+            setShowJoinForm(false);
+            setRequestableCode(null);
+            setJoinError(null);
+          }
+          return;
+        }
+        setJoinError(
+          lang === 'fr'
+            ? 'Impossible d’envoyer la demande pour le moment. Réessayez dans un instant.'
+            : 'Unable to send the access request right now. Please try again shortly.'
+        );
+        return;
+      }
+      setJoinError(null);
+      setRequestSentInfo({
+        code: requestableCode,
+        tripTitle: res.tripTitle || requestableCode,
+      });
+      setRequestableCode(null);
+      setJoinCode('');
+    } finally {
+      setRequestBusy(false);
+    }
+  };
+
   return (
-    <div id="trips-hub" className="min-h-dvh bg-[#FAF8F4] text-[#143B2B]">
+    <div id="trips-hub" className="min-h-dvh overflow-x-hidden bg-[#FAF8F4] text-[#143B2B]">
       {/* Sticky Top Bar */}
       <header className="sticky top-0 z-30 border-b border-[#ECE7DE]/90 bg-[#FAF8F4]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-md items-center justify-between gap-2 px-4 py-3">
@@ -254,9 +313,9 @@ export function TripsHub() {
               <h2 className="font-editorial mt-3.5 text-[23px] font-normal leading-snug text-[#143B2B]">
                 {t.hub.emptyTitle}
               </h2>
-              <p className="mt-2 text-[12.5px] font-light leading-relaxed text-[#5F7067]">
+              <p className="mt-2 break-words text-[12.5px] font-light leading-relaxed text-[#5F7067]">
                 {t.hub.emptyDescBefore}{' '}
-                <span className="font-medium text-[#143B2B]">
+                <span className="break-all font-medium text-[#143B2B]">
                   {authUser?.email}
                 </span>
                 . {t.hub.emptyDescAfter}
@@ -292,6 +351,8 @@ export function TripsHub() {
             onClick={() => {
               setShowJoinForm((v) => !v);
               setJoinError(null);
+              setRequestableCode(null);
+              setRequestSentInfo(null);
             }}
             aria-expanded={showJoinForm}
             className="flex w-full items-center justify-between gap-2 rounded-2xl border border-[#ECE7DE] bg-white/80 px-4 py-3 text-[12.5px] font-normal text-[#143B2B] transition hover:border-[#B39258] hover:bg-white"
@@ -317,7 +378,7 @@ export function TripsHub() {
                 {t.hub.joinHelper}
               </p>
 
-              <div className="flex gap-2">
+              <div className="flex min-w-0 gap-2">
                 <input
                   id="hub-join-code-input"
                   type="text"
@@ -331,19 +392,61 @@ export function TripsHub() {
                   id="hub-join-submit-btn"
                   type="submit"
                   disabled={joinBusy}
-                  className="shrink-0 rounded-xl bg-[#143B2B] px-4 py-2 text-[12px] font-normal text-[#FAF8F4] transition hover:bg-[#1E543E] disabled:opacity-50"
+                  className="shrink-0 rounded-xl bg-[#143B2B] px-3.5 py-2 text-[12px] font-normal text-[#FAF8F4] transition hover:bg-[#1E543E] disabled:opacity-50"
                 >
                   {joinBusy ? t.hub.joiningBtn : t.trips.joinBtn}
                 </button>
               </div>
 
               {joinError && (
-                <p
+                <div
                   id="hub-join-error"
-                  className="rounded-xl bg-[#FCF5F5] px-3 py-2 text-[12px] font-light leading-relaxed text-[#7C2D36]"
+                  className={`space-y-2.5 rounded-xl px-3 py-2.5 text-[12px] font-light leading-relaxed ${
+                    requestableCode
+                      ? 'border border-[#E6D9BE] bg-[#F8F3E9] text-[#143B2B]'
+                      : 'bg-[#FCF5F5] text-[#7C2D36]'
+                  }`}
                 >
-                  {joinError}
-                </p>
+                  <p className="break-words">{joinError}</p>
+                  {requestableCode && (
+                    <button
+                      type="button"
+                      id="hub-request-join-btn"
+                      disabled={requestBusy}
+                      onClick={() => void handleSendJoinRequest()}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#143B2B] px-3.5 py-2 text-[12px] font-normal text-[#FAF8F4] transition hover:bg-[#1E543E] disabled:opacity-50"
+                    >
+                      {requestBusy ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#D7BD8A]" />
+                      ) : (
+                        <Send className="h-3.5 w-3.5 stroke-[1.6] text-[#D7BD8A]" />
+                      )}
+                      <span>
+                        {requestBusy
+                          ? lang === 'fr'
+                            ? 'Envoi de la demande…'
+                            : 'Sending request…'
+                          : lang === 'fr'
+                            ? 'Demander l’accès à l’Admin'
+                            : 'Request access from Admin'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {requestSentInfo && (
+                <div
+                  id="hub-join-request-sent"
+                  className="flex items-start gap-2 rounded-xl border border-[#C6DFD2] bg-[#EDF5F0] px-3 py-2.5 text-[12px] font-light leading-relaxed text-[#143B2B]"
+                >
+                  <Check className="mt-0.5 h-4 w-4 shrink-0 stroke-[2] text-[#143B2B]" />
+                  <p className="break-words">
+                    {lang === 'fr'
+                      ? `Demande envoyée ! L’Admin du voyage « ${requestSentInfo.tripTitle} » a été prévenu. Dès qu’il acceptera votre demande, le voyage apparaîtra ici.`
+                      : `Request sent! The Admin of "${requestSentInfo.tripTitle}" has been notified. As soon as they approve your request, the trip will appear here.`}
+                  </p>
+                </div>
               )}
             </form>
           )}

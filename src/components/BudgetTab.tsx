@@ -717,14 +717,6 @@ export function BudgetTab() {
         const hasBudgetGoal = typeof budgetGoal === 'number' && budgetGoal > 0;
         const referenceTotal = hasBudgetGoal ? budgetGoal : totals.total;
         const isOverBudget = hasBudgetGoal && totals.total > budgetGoal;
-        const paidPctRef =
-          referenceTotal > 0 ? Math.round((totals.paid / referenceTotal) * 100) : 0;
-        const unpaidPctRef =
-          referenceTotal > 0
-            ? Math.round((totals.remaining / referenceTotal) * 100)
-            : 0;
-        const totalPctRef =
-          referenceTotal > 0 ? Math.round((totals.total / referenceTotal) * 100) : 0;
         const barScale = isOverBudget ? totals.total : referenceTotal;
         const paidWithinAmount =
           hasBudgetGoal ? Math.min(totals.paid, budgetGoal) : totals.paid;
@@ -884,19 +876,13 @@ export function BudgetTab() {
                       </button>
                     )}
                   </div>
-                  <span
-                    className={`tabular-nums text-[11.5px] ${
-                      isOverBudget
-                        ? 'font-medium text-[#991B1B]'
-                        : 'font-light text-[#5F7067]'
-                    }`}
-                  >
-                    {isOverBudget
-                      ? `${lang === 'fr' ? 'Dépassement' : 'Over'} +${formatPrimary(
-                          Math.abs(budgetDiff)
-                        )} (${totalPctRef} %)`
-                      : `${totalPctRef} %`}
-                  </span>
+                  {isOverBudget && (
+                    <span className="tabular-nums text-[11.5px] font-medium text-[#991B1B]">
+                      {`${lang === 'fr' ? 'Dépassement' : 'Over'} +${formatPrimary(
+                        Math.abs(budgetDiff)
+                      )}`}
+                    </span>
+                  )}
                 </div>
               ) : (
                 canEdit && (
@@ -927,8 +913,7 @@ export function BudgetTab() {
                     }`}
                   >
                     {formatPrimary(totals.paid)}
-                  </span>{' '}
-                  ({paidPctRef} %)
+                  </span>
                 </span>
               </div>
               <div className="mt-1.5 flex h-[4px] overflow-hidden rounded-full bg-[#ECE7DE]">
@@ -970,8 +955,7 @@ export function BudgetTab() {
                     }`}
                   >
                     {formatPrimary(totals.remaining)}
-                  </span>{' '}
-                  ({unpaidPctRef} %)
+                  </span>
                 </span>
               </div>
             </div>

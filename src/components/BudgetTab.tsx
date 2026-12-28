@@ -855,9 +855,9 @@ export function BudgetTab() {
                 </div>
               ) : hasBudgetGoal ? (
                 <div className="flex items-center justify-between gap-2 text-[12px]">
-                  <div className="flex items-center gap-1.5 text-[#5F7067]">
+                  <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[#5F7067]">
                     <span className="font-light">
-                      {lang === 'fr' ? 'Budget prévu :' : 'Trip budget:'}
+                      {lang === 'fr' ? 'Budget' : 'Budget'}
                     </span>
                     <span className="font-medium tabular-nums text-[#143B2B]">
                       {formatPrimary(budgetGoal)}
@@ -870,19 +870,21 @@ export function BudgetTab() {
                         aria-label={
                           lang === 'fr' ? 'Modifier le budget prévu' : 'Edit trip budget'
                         }
-                        className="p-0.5 text-[#5F7067]/70 hover:text-[#143B2B]"
+                        className="shrink-0 p-0.5 text-[#5F7067]/70 hover:text-[#143B2B]"
                       >
                         <Pencil className="h-3 w-3 stroke-[1.5]" />
                       </button>
                     )}
                   </div>
-                  {isOverBudget && (
-                    <span className="tabular-nums text-[11.5px] font-medium text-[#991B1B]">
-                      {`${lang === 'fr' ? 'Dépassement' : 'Over'} +${formatPrimary(
-                        Math.abs(budgetDiff)
-                      )}`}
+                  {isOverBudget ? (
+                    <span className="shrink-0 whitespace-nowrap rounded-full bg-[#FCECEC] px-2.5 py-0.5 text-[11.5px] font-medium tabular-nums text-[#991B1B]">
+                      +{formatPrimary(Math.abs(budgetDiff))}
                     </span>
-                  )}
+                  ) : budgetDiff > 0 ? (
+                    <span className="shrink-0 whitespace-nowrap rounded-full bg-[#EDF5F0] px-2.5 py-0.5 text-[11.5px] font-medium tabular-nums text-[#143B2B]">
+                      {lang === 'fr' ? 'Reste' : 'Left'} {formatPrimary(budgetDiff)}
+                    </span>
+                  ) : null}
                 </div>
               ) : (
                 canEdit && (

@@ -22,6 +22,7 @@ import {
   getDefaultDayIdForTrip,
   parseStepStartMinutes,
 } from '../utils/tripDay';
+import { AddExpenseButton } from './AddExpenseButton';
 import { ExpenseCategoryIcon } from './ExpenseCategoryIcon';
 import { ExpenseModal } from './ExpenseModal';
 
@@ -1090,18 +1091,15 @@ export function BudgetTab() {
                   )}
 
                   {canEdit && (
-                    <button
-                      type="button"
+                    <AddExpenseButton
                       id={`add-expense-btn-${group.id}`}
+                      label={t.budget.addExpense}
                       onClick={() => {
                         setEditingExpense(undefined);
                         setModalDayId(group.id);
                       }}
-                      className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#D8CEBC] bg-white py-2 text-[12px] font-light text-[#143B2B]"
-                    >
-                      <Plus className="h-3.5 w-3.5 stroke-[1.5] text-[#B39258]" />
-                      <span>{t.budget.addExpense}</span>
-                    </button>
+                      className="mt-3"
+                    />
                   )}
                 </div>
               )}

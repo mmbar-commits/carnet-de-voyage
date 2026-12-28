@@ -7,7 +7,6 @@ import {
   MapPin,
   Navigation,
   Pencil,
-  Plus,
   Ticket,
   TrainFront,
   Trash2,
@@ -37,6 +36,7 @@ import type {
 } from '../types/trip';
 import { useModalBackHandler } from '../utils/backNavigation';
 import { formatExpensePeopleLabel } from '../utils/expensePeople';
+import { AddExpenseButton } from './AddExpenseButton';
 import { ExpenseModal } from './ExpenseModal';
 import { TransportModeIcon } from './TransportModeIcon';
 
@@ -567,20 +567,15 @@ export function StepDetailModal({
             )}
 
             {canEdit && (
-              <button
-                type="button"
+              <AddExpenseButton
                 id={`detail-add-expense-btn-${step.id}`}
+                label={lang === 'fr' ? 'Ajouter une dépense' : 'Add an expense'}
                 onClick={() => {
                   setEditingStepExpense(undefined);
                   setExpenseModalOpen(true);
                 }}
-                className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#6D907E] bg-[#E8F1EC] py-2.5 text-[12.5px] font-medium text-[#143B2B] transition hover:border-[#143B2B] hover:bg-[#DCE9E1] active:scale-[0.99]"
-              >
-                <Plus className="h-3.5 w-3.5 stroke-[2] text-[#143B2B]" />
-                <span>
-                  {lang === 'fr' ? 'Ajouter une dépense' : 'Add an expense'}
-                </span>
-              </button>
+                className="mt-2.5"
+              />
             )}
           </div>
 

@@ -2782,6 +2782,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
             description: s.description,
             bookingStatus: s.bookingStatus,
             cost: s.costGbp,
+            participants: s.participants,
           })),
           people: formatTravelersForAi(
             currentState.people,

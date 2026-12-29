@@ -1,9 +1,22 @@
-import type { DayRoute, DayRouteStop, Language, TripMeta, TripStep } from '../types/trip';
+import type {
+  DayRoute,
+  DayRouteStop,
+  DayRouteTrack,
+  Language,
+  TripMeta,
+  TripStep,
+} from '../types/trip';
+import {
+  formatParticipantsShort,
+  getEffectiveParticipants,
+  getSubgroupColor,
+  makeParticipantsKey,
+} from './parallelSteps';
 import { fetchGlobalPlaceSearchSettings, searchPlaces } from './placeSearch';
 
 const GEOCODE_CACHE_KEY = 'carnet-step-geocode-cache-v1';
 const MAX_CACHE_ENTRIES = 250;
-const MAX_ROUTE_STOPS = 8;
+const MAX_ROUTE_STOPS = 10;
 const MAX_DISTANCE_FROM_CENTER_KM = 85;
 
 interface CachedCoords {
@@ -98,9 +111,10 @@ export async function buildDayRouteFromSteps(params: {
   steps: TripStep[];
   meta: TripMeta;
   lang: Language;
+  allTravelers?: string[];
   signal?: AbortSignal;
 }): Promise<DayRoute | null> {
-  const { steps, meta, lang, signal } = params;
+  const { steps, meta, lang, allTravelers = [], signal } = params;
   const hasCenter =
     typeof meta.lat === 'number' &&
     Number.isFinite(meta.lat) &&
@@ -129,15 +143,20 @@ export async function buildDayRouteFromSteps(params: {
 
   const stops: DayRouteStop[] = [];
   let prevQueryNorm = '';
+  let prevTrackKey = '';
 
   for (const step of candidateSteps) {
     if (signal?.aborted) return null;
     if (stops.length >= MAX_ROUTE_STOPS) break;
 
+    const effectiveParticipants = getEffectiveParticipants(step, allTravelers);
+    const trackKey = effectiveParticipants ? makeParticipantsKey(effectiveParticipants) : '';
+
     const query = getStepSearchQuery(step);
     const queryNorm = query.toLowerCase();
-    if (queryNorm === prevQueryNorm) continue;
+    if (queryNorm === prevQueryNorm && trackKey === prevTrackKey) continue;
     prevQueryNorm = queryNorm;
+    prevTrackKey = trackKey;
 
     const cacheKey = normalizeKey(query, meta.destination);
     let coords: CachedCoords | null = null;
@@ -174,10 +193,11 @@ export async function buildDayRouteFromSteps(params: {
 
     if (!coords) continue;
 
-    // Avoid duplicating two consecutive stops at virtually the exact same coordinates (< 60m)
+    // Avoid duplicating two consecutive stops for the same group at virtually the same coordinates (< 60m)
     const lastStop = stops[stops.length - 1];
     if (
       lastStop &&
+      (lastStop.trackId ?? '') === trackKey &&
       haversineKm(lastStop.lat, lastStop.lng, coords.lat, coords.lng) < 0.06
     ) {
       continue;
@@ -185,15 +205,67 @@ export async function buildDayRouteFromSteps(params: {
 
     stops.push({
       label: getStepDisplayLabel(step),
-      query: meta.destination && !query.toLowerCase().includes(meta.destination.toLowerCase())
-        ? `${query}, ${meta.destination}`
-        : query,
+      query:
+        meta.destination && !query.toLowerCase().includes(meta.destination.toLowerCase())
+          ? `${query}, ${meta.destination}`
+          : query,
       lat: coords.lat,
       lng: coords.lng,
+      participants: effectiveParticipants ?? undefined,
+      trackId: trackKey || undefined,
     });
   }
 
   if (stops.length === 0) return null;
+
+  // Detect distinct participant subgroups on this day
+  const trackMap = new Map<string, DayRouteTrack>();
+  for (const stop of stops) {
+    if (stop.trackId && stop.participants && stop.participants.length > 0 && !trackMap.has(stop.trackId)) {
+      const color = getSubgroupColor(trackMap.size).hex;
+      trackMap.set(stop.trackId, {
+        id: stop.trackId,
+        label: stop.participants.join(', '),
+        shortLabel: formatParticipantsShort(stop.participants, allTravelers),
+        color,
+      });
+    }
+  }
+
+  const tracks = trackMap.size >= 2 ? Array.from(trackMap.values()) : undefined;
+
+  if (tracks) {
+    const trackLetterMap = new Map<string, string>();
+    tracks.forEach((tr, idx) => {
+      trackLetterMap.set(tr.id, String.fromCharCode(65 + (idx % 26))); // A, B, C...
+    });
+    let commonCounter = 0;
+    let inParallelRun = false;
+    let parallelStepNumber = 0;
+    for (const stop of stops) {
+      if (stop.trackId && trackMap.has(stop.trackId)) {
+        if (!inParallelRun) {
+          inParallelRun = true;
+          commonCounter += 1;
+          parallelStepNumber = commonCounter;
+        }
+        const tr = trackMap.get(stop.trackId)!;
+        stop.trackColor = tr.color;
+        stop.pinLabel = `${parallelStepNumber}${trackLetterMap.get(stop.trackId) ?? ''}`;
+      } else {
+        inParallelRun = false;
+        commonCounter += 1;
+        stop.pinLabel = String(commonCounter);
+      }
+    }
+  } else {
+    // Single-track day: keep clean 1, 2, 3 numbering and clear trackId
+    stops.forEach((stop, idx) => {
+      stop.trackId = undefined;
+      stop.trackColor = undefined;
+      stop.pinLabel = String(idx + 1);
+    });
+  }
 
   const hasTransitStep = steps.some(
     (s) =>
@@ -210,5 +282,6 @@ export async function buildDayRouteFromSteps(params: {
   return {
     mode: hasTransitStep || maxLegKm > 2.5 ? 'r' : 'w',
     stops,
+    tracks,
   };
 }

@@ -249,12 +249,18 @@ export function CarnetTab() {
     : null;
 
   const [dynamicRoute, setDynamicRoute] = useState<DayRoute | null>(null);
+  const [activeMapTrackId, setActiveMapTrackId] = useState<string>('all');
+
+  useEffect(() => {
+    setActiveMapTrackId('all');
+  }, [day.id]);
+
   const dayStepsSignature = useMemo(
     () =>
       daySteps
         .map(
           (s) =>
-            `${s.id}:${s.title}:${s.location ?? ''}:${s.kind ?? ''}:${s.transportMode ?? ''}`
+            `${s.id}:${s.title}:${s.location ?? ''}:${s.kind ?? ''}:${s.transportMode ?? ''}:${(s.participants ?? []).join(',')}`
         )
         .join('|'),
     [daySteps]
@@ -270,6 +276,7 @@ export function CarnetTab() {
       steps: daySteps,
       meta: state.meta,
       lang,
+      allTravelers: state.people,
       signal: controller.signal,
     }).then((route) => {
       if (!controller.signal.aborted) {
@@ -279,7 +286,7 @@ export function CarnetTab() {
     return () => {
       controller.abort();
     };
-  }, [day.id, dayStepsSignature, state.meta.destination, state.meta.lat, state.meta.lng, lang]);
+  }, [day.id, dayStepsSignature, state.meta.destination, state.meta.lat, state.meta.lng, state.people, lang]);
 
   const activeRoute = dynamicRoute ?? fallbackRoute;
   const hasMultiStopRoute = Boolean(dynamicRoute && dynamicRoute.stops.length > 0);
@@ -609,25 +616,90 @@ export function CarnetTab() {
               </a>
             </div>
 
+            {activeRoute.tracks && activeRoute.tracks.length >= 2 && (
+              <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveMapTrackId('all')}
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition ${
+                    activeMapTrackId === 'all'
+                      ? 'bg-[#143B2B] text-[#FAF8F4]'
+                      : 'border border-[#ECE7DE] bg-[#FAF8F4] text-[#5F7067] hover:border-[#B39258]'
+                  }`}
+                >
+                  {lang === 'fr'
+                    ? `Tous (${activeRoute.tracks.length} parcours)`
+                    : `All (${activeRoute.tracks.length} routes)`}
+                </button>
+                {activeRoute.tracks.map((track) => {
+                  const isActive = activeMapTrackId === track.id;
+                  return (
+                    <button
+                      key={track.id}
+                      type="button"
+                      onClick={() =>
+                        setActiveMapTrackId(isActive ? 'all' : track.id)
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition ${
+                        isActive
+                          ? 'text-white shadow-xs'
+                          : 'border border-[#ECE7DE] bg-white text-[#143B2B] hover:border-[#B39258]'
+                      }`}
+                      style={
+                        isActive ? { backgroundColor: track.color } : undefined
+                      }
+                    >
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{
+                          backgroundColor: isActive ? '#FAF8F4' : track.color,
+                        }}
+                      />
+                      <span>{track.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {hasMultiStopRoute && activeRoute && (
               <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11.5px] font-light text-[#5F7067]">
-                {activeRoute.stops.map((stop, idx) => (
-                  <span key={`${stop.label}-${idx}`} className="inline-flex items-center gap-1">
-                    <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#143B2B] text-[9.5px] font-medium text-[#FAF8F4] ring-1 ring-[#B39258]">
-                      {idx + 1}
+                {activeRoute.stops
+                  .filter(
+                    (stop) =>
+                      activeMapTrackId === 'all' ||
+                      !stop.trackId ||
+                      stop.trackId === activeMapTrackId
+                  )
+                  .map((stop, idx, visibleStops) => (
+                    <span
+                      key={`${stop.label}-${stop.pinLabel ?? idx}`}
+                      className="inline-flex items-center gap-1"
+                    >
+                      <span
+                        className="inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-medium text-[#FAF8F4] ring-1 ring-[#B39258]"
+                        style={{
+                          backgroundColor: stop.trackColor || '#143B2B',
+                        }}
+                      >
+                        {stop.pinLabel || idx + 1}
+                      </span>
+                      <span className="text-[#143B2B]">{stop.label}</span>
+                      {idx < visibleStops.length - 1 && (
+                        <span className="text-[#C8BCA6]">→</span>
+                      )}
                     </span>
-                    <span className="text-[#143B2B]">{stop.label}</span>
-                    {idx < activeRoute.stops.length - 1 && (
-                      <span className="text-[#C8BCA6]">→</span>
-                    )}
-                  </span>
-                ))}
+                  ))}
               </div>
             )}
           </div>
 
           <div className="border-t border-[#ECE7DE]">
-            <DayRouteMap dayId={day.id} route={activeRoute} />
+            <DayRouteMap
+              dayId={day.id}
+              route={activeRoute}
+              activeTrackId={activeMapTrackId}
+            />
           </div>
         </div>
       )}

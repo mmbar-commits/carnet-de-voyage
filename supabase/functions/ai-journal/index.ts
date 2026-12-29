@@ -21,6 +21,7 @@ interface StepInput {
   description?: string;
   bookingStatus?: string;
   cost?: number;
+  participants?: string[];
 }
 
 interface WeatherInput {
@@ -77,8 +78,12 @@ function buildPrompt(input: JournalRequestBody): string {
           : s.kind === 'transport'
             ? `TRANSPORT(${s.transportMode || 'autre'})`
             : 'ACTIVITÉ';
+      const participantsList = Array.isArray(s.participants)
+        ? s.participants.map((p) => p.trim()).filter(Boolean)
+        : [];
       const parts = [
         `${idx + 1}. [${timeRange}] [${kindTag}] ${s.title}`,
+        participantsList.length > 0 ? `Participants: ${participantsList.join(', ')}` : '',
         s.location ? `Lieu/Trajet: ${s.location}` : '',
         s.transport ? `Détails transport/accès: ${s.transport}` : '',
         s.description ? `Notes: ${s.description}` : '',
@@ -114,6 +119,7 @@ ${stepsText}
 Strict instructions:
 - Write 100% in natural, elegant English.
 - Rely STRICTLY and ONLY on the places, meals, transports, and details present in the steps and personal notes above. NEVER invent or mention any neighborhood, landmark, restaurant, or attraction that is not listed above.
+- When specific "Participants" are listed on some steps (especially if the group split into parallel programs at overlapping times), naturally mention who did what in parallel before everyone rejoined.
 - If there is no explicit lunch step, gently summarize the midday pause or dining moment based on the schedule without inventing a fake venue name.
 - Keep paragraphs concise and pleasant to read on mobile (2 to 4 sentences per section).
 - Return ONLY a valid JSON object matching this exact schema:
@@ -142,6 +148,7 @@ ${stepsText}
 Consignes strictes :
 - Rédige 100 % en français fluide, naturel et élégant.
 - Appuie-toi STRICTEMENT et UNIQUEMENT sur les lieux, repas, transports et souvenirs présents ci-dessus. N'invente et ne mentionne JAMAIS un quartier, monument, restaurant ou lieu qui ne figure pas dans les étapes ou les notes fournies.
+- Si certaines étapes précisent des « Participants » spécifiques (notamment lorsque le groupe s'est divisé en programmes parallèles sur des horaires proches), raconte naturellement qui a fait quoi en parallèle avant les retrouvailles.
 - S'il n'y a pas d'étape repas explicite le midi, évoque sobrement la pause déjeuner sans inventer de nom d'établissement.
 - Garde des paragraphes agréables à lire sur mobile (2 à 4 phrases par section).
 - Retourne UNIQUEMENT un objet JSON valide respectant exactement ce schéma :

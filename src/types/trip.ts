@@ -98,16 +98,28 @@ export interface TripStep {
   participants?: string[];
 }
 
+export interface DayRouteTrack {
+  id: string;
+  label: string;
+  shortLabel: string;
+  color: string;
+}
+
 export interface DayRouteStop {
   label: string;
   query: string;
   lat: number;
   lng: number;
+  participants?: string[];
+  trackId?: string;
+  trackColor?: string;
+  pinLabel?: string;
 }
 
 export interface DayRoute {
   mode: 'w' | 'r';
   stops: DayRouteStop[];
+  tracks?: DayRouteTrack[];
 }
 
 export interface JournalDayContent {

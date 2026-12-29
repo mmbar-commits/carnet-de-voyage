@@ -13,6 +13,11 @@ import { getBookingLabel, getDayLabel, UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
 import type { TransportMode, TripStep } from '../types/trip';
 import {
+  getPersonInitials,
+  getSubgroupColor,
+  groupDayStepsForTimeline,
+} from '../utils/parallelSteps';
+import {
   getDefaultDayIdForTrip,
   getTodayIsoInTimezone,
 } from '../utils/tripDay';
@@ -368,7 +373,186 @@ export function PlanningTab() {
                 </div>
               ) : (
                 <ul className="divide-y divide-[#F2EDE4]">
-                  {items.map((step) => {
+                  {groupDayStepsForTimeline(items, state.people).map((block, blockIdx) => {
+                    if (block.kind === 'parallel') {
+                      return (
+                        <li
+                          key={`parallel-${d.id}-${blockIdx}`}
+                          className="bg-[#FAF8F4]/60 px-3 py-2.5"
+                        >
+                          <div className="mb-2 flex items-center gap-2 px-0.5">
+                            <span className="h-px flex-1 bg-[#E5DEC9]" />
+                            <span className="rounded-full border border-[#E5DEC9] bg-[#F8F3E9] px-2.5 py-0.5 text-[9.5px] font-medium uppercase tracking-[0.12em] text-[#8F7038]">
+                              {lang === 'fr'
+                                ? `En parallèle · ${block.groups.length} groupes`
+                                : `In parallel · ${block.groups.length} groups`}
+                            </span>
+                            <span className="h-px flex-1 bg-[#E5DEC9]" />
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            {block.groups.map((grp) => {
+                              const theme = getSubgroupColor(grp.colorIndex);
+                              return (
+                                <div
+                                  key={grp.key}
+                                  className="flex min-w-0 flex-col gap-1.5"
+                                >
+                                  {grp.steps.map((step, sIdx) => {
+                                    const isMeal = step.kind === 'repas';
+                                    const isTransport = step.kind === 'transport';
+                                    const transportMode: TransportMode = isValidTransportMode(
+                                      step.transportMode
+                                    )
+                                      ? step.transportMode
+                                      : 'autre';
+                                    const showLoc =
+                                      step.location &&
+                                      step.location.toLowerCase() !==
+                                        state.meta.destination.toLowerCase();
+
+                                    return (
+                                      <button
+                                        key={step.id}
+                                        type="button"
+                                        id={`overview-step-${step.id}`}
+                                        onClick={() => setSelectedStepId(step.id)}
+                                        className={`flex flex-1 flex-col justify-between rounded-xl border border-[#ECE7DE] border-l-[3px] ${theme.borderClass} bg-white p-2.5 text-left shadow-[0_1px_4px_rgba(20,59,43,0.03)] transition hover:border-[#B39258]/70 active:scale-[0.99]`}
+                                      >
+                                        <div>
+                                          {sIdx === 0 && (
+                                            <div className="mb-1.5 flex items-center gap-1">
+                                              <div className="flex shrink-0 items-center -space-x-1">
+                                                {grp.participants.slice(0, 3).map((person) => (
+                                                  <span
+                                                    key={person}
+                                                    className={`inline-flex h-4 w-4 items-center justify-center rounded-full ${theme.badgeBgClass} text-[8.5px] font-medium text-[#FAF8F4] ring-1 ring-white`}
+                                                  >
+                                                    {getPersonInitials(person, state.people)}
+                                                  </span>
+                                                ))}
+                                              </div>
+                                              <span
+                                                className={`truncate text-[10px] font-medium ${theme.badgeTextClass}`}
+                                              >
+                                                {grp.label}
+                                              </span>
+                                            </div>
+                                          )}
+
+                                          <div className="flex items-center justify-between gap-1">
+                                            <span
+                                              className={`text-[10.5px] font-medium tabular-nums ${
+                                                step.done ? 'text-[#A8B1AC]' : 'text-[#8F7038]'
+                                              }`}
+                                            >
+                                              {step.timeStart}
+                                              {step.timeEnd ? `–${step.timeEnd}` : ''}
+                                            </span>
+                                            <span
+                                              className={`relative flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+                                                step.done
+                                                  ? 'border-[#E6EAE7] bg-[#F2F4F2]'
+                                                  : 'border-[#ECE7DE] bg-[#FAF8F4]'
+                                              }`}
+                                            >
+                                              {isMeal ? (
+                                                <UtensilsCrossed
+                                                  className={`h-2.5 w-2.5 stroke-[1.7] text-[#B39258] ${
+                                                    step.done ? 'opacity-50' : ''
+                                                  }`}
+                                                />
+                                              ) : isTransport ? (
+                                                <TransportModeIcon
+                                                  mode={transportMode}
+                                                  className={`h-2.5 w-2.5 stroke-[1.7] text-[#3D594B] ${
+                                                    step.done ? 'opacity-50' : ''
+                                                  }`}
+                                                />
+                                              ) : (
+                                                <Ticket
+                                                  className={`h-2.5 w-2.5 stroke-[1.7] text-[#143B2B] ${
+                                                    step.done ? 'opacity-50' : ''
+                                                  }`}
+                                                />
+                                              )}
+                                              {step.done && (
+                                                <span
+                                                  aria-label={lang === 'fr' ? 'Terminé' : 'Done'}
+                                                  className="absolute -bottom-0.5 -right-0.5 flex h-2.5 w-2.5 items-center justify-center rounded-full bg-[#6E8579] text-[#FAF8F4] ring-1 ring-white"
+                                                >
+                                                  <Check className="h-1.5 w-1.5 stroke-[3]" />
+                                                </span>
+                                              )}
+                                            </span>
+                                          </div>
+
+                                          <p
+                                            className={`mt-1 line-clamp-2 text-[12px] font-medium leading-snug ${
+                                              step.done ? 'text-[#8A9690]' : 'text-[#143B2B]'
+                                            }`}
+                                          >
+                                            {step.title}
+                                          </p>
+                                        </div>
+
+                                        {(showLoc ||
+                                          step.bookingStatus === 'a_reserver' ||
+                                          step.bookingStatus === 'reserve' ||
+                                          (typeof step.costGbp === 'number' &&
+                                            step.costGbp > 0)) && (
+                                          <div className="mt-1.5 flex items-center justify-between gap-1">
+                                            {showLoc ? (
+                                              <span
+                                                className={`truncate text-[10px] font-light ${
+                                                  step.done
+                                                    ? 'text-[#A3AEA8]'
+                                                    : 'text-[#5F7067]'
+                                                }`}
+                                              >
+                                                {step.location}
+                                              </span>
+                                            ) : (
+                                              <span />
+                                            )}
+                                            {typeof step.costGbp === 'number' &&
+                                            step.costGbp > 0 ? (
+                                              <span
+                                                className={`shrink-0 text-[10px] font-normal tabular-nums ${
+                                                  step.done
+                                                    ? 'text-[#A3AEA8]'
+                                                    : 'text-[#5F7067]'
+                                                }`}
+                                              >
+                                                {formatCurrencyAmount(
+                                                  step.costGbp,
+                                                  state.currencies.tripCurrency,
+                                                  locale
+                                                )}
+                                              </span>
+                                            ) : step.bookingStatus === 'reserve' ? (
+                                              <span className="shrink-0 rounded-full bg-[#EEF5F1] px-1.5 py-0.5 text-[9px] text-[#143B2B]">
+                                                {getBookingLabel('reserve', lang)}
+                                              </span>
+                                            ) : step.bookingStatus === 'a_reserver' ? (
+                                              <span className="shrink-0 rounded-full bg-[#F8F3E9] px-1.5 py-0.5 text-[9px] text-[#83662F]">
+                                                {getBookingLabel('a_reserver', lang)}
+                                              </span>
+                                            ) : null}
+                                          </div>
+                                        )}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </li>
+                      );
+                    }
+
+                    const step = block.step;
                     const isMeal = step.kind === 'repas';
                     const isTransport = step.kind === 'transport';
                     const transportMode: TransportMode = isValidTransportMode(

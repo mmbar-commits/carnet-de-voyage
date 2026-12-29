@@ -5,9 +5,14 @@ import type { DayRoute } from '../types/trip';
 interface DayRouteMapProps {
   dayId: string;
   route: DayRoute;
+  activeTrackId?: string;
 }
 
-export function DayRouteMap({ dayId, route }: DayRouteMapProps) {
+export function DayRouteMap({
+  dayId,
+  route,
+  activeTrackId = 'all',
+}: DayRouteMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -46,9 +51,28 @@ export function DayRouteMap({ dayId, route }: DayRouteMapProps) {
         }
       ).addTo(map);
 
+      const hasMultiTracks = Boolean(route.tracks && route.tracks.length >= 2);
       const coords: [number, number][] = route.stops.map((s) => [s.lat, s.lng]);
 
-      if (coords.length > 1) {
+      if (hasMultiTracks && route.tracks) {
+        for (const track of route.tracks) {
+          const trackCoords: [number, number][] = route.stops
+            .filter((s) => !s.trackId || s.trackId === track.id)
+            .map((s) => [s.lat, s.lng]);
+          if (trackCoords.length < 2) continue;
+
+          const isHighlighted = activeTrackId === 'all' || activeTrackId === track.id;
+
+          L.polyline(trackCoords, {
+            color: track.color,
+            weight: isHighlighted ? 3 : 2,
+            opacity: isHighlighted ? 0.92 : 0.18,
+            dashArray: '6 6',
+            lineCap: 'round',
+            lineJoin: 'round',
+          }).addTo(map);
+        }
+      } else if (coords.length > 1) {
         // Soft brass halo beneath the Ivy Green route line
         L.polyline(coords, {
           color: '#B39258',
@@ -70,39 +94,62 @@ export function DayRouteMap({ dayId, route }: DayRouteMapProps) {
       }
 
       route.stops.forEach((stop, index) => {
+        const pinText = stop.pinLabel || String(index + 1);
+        const pinBg = stop.trackColor || '#143B2B';
+        const isDimmed =
+          hasMultiTracks &&
+          activeTrackId !== 'all' &&
+          Boolean(stop.trackId) &&
+          stop.trackId !== activeTrackId;
+        const pinBorder = stop.trackColor ? '#FAF8F4' : '#B39258';
+
         const icon = L.divIcon({
           className: 'ivy-map-pin-wrapper',
           html: `<div style="
             width: 26px;
             height: 26px;
             border-radius: 9999px;
-            background: #143B2B;
-            border: 2px solid #B39258;
+            background: ${pinBg};
+            border: 2px solid ${pinBorder};
             color: #FAF8F4;
-            font-size: 11px;
-            font-weight: 500;
+            font-size: ${pinText.length > 1 ? '9.5px' : '11px'};
+            font-weight: 600;
+            opacity: ${isDimmed ? '0.24' : '1'};
             display: flex;
             align-items: center;
             justify-content: center;
-            box-shadow: 0 3px 10px rgba(20, 59, 43, 0.28);
-          ">${index + 1}</div>`,
+            box-shadow: 0 3px 10px rgba(20, 59, 43, 0.26);
+          ">${pinText}</div>`,
           iconSize: [26, 26],
           iconAnchor: [13, 13],
           popupAnchor: [0, -14],
         });
 
+        const whoSuffix =
+          stop.participants && stop.participants.length > 0
+            ? `<div style="font-size:10.5px;color:#5F7067;margin-top:2px;">${stop.participants.join(', ')}</div>`
+            : '';
+
         L.marker([stop.lat, stop.lng], { icon })
           .bindPopup(
-            `<span style="font-size:12px;font-weight:500;color:#143B2B;">${index + 1}. ${stop.label}</span>`,
+            `<div style="font-size:12px;font-weight:500;color:#143B2B;">${pinText}. ${stop.label}${whoSuffix}</div>`,
             { closeButton: false }
           )
           .addTo(map!);
       });
 
-      if (coords.length === 1) {
-        map.setView(coords[0], 14);
+      const visibleCoords =
+        hasMultiTracks && activeTrackId !== 'all'
+          ? route.stops
+              .filter((s) => !s.trackId || s.trackId === activeTrackId)
+              .map((s): [number, number] => [s.lat, s.lng])
+          : coords;
+
+      const fitCoords = visibleCoords.length > 0 ? visibleCoords : coords;
+      if (fitCoords.length === 1) {
+        map.setView(fitCoords[0], 14);
       } else {
-        const bounds = L.latLngBounds(coords);
+        const bounds = L.latLngBounds(fitCoords);
         map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
       }
     });
@@ -113,7 +160,7 @@ export function DayRouteMap({ dayId, route }: DayRouteMapProps) {
         map.remove();
       }
     };
-  }, [dayId, route]);
+  }, [dayId, route, activeTrackId]);
 
   return (
     <div

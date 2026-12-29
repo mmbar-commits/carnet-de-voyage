@@ -778,6 +778,7 @@ export interface AiJournalStepPayload {
   description?: string;
   bookingStatus?: string;
   cost?: number;
+  participants?: string[];
 }
 
 export interface AiJournalRequestPayload {

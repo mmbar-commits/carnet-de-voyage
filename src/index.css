@@ -64,6 +64,8 @@
 
 .notebook-paper {
   background-color: #FDFCF9;
+  background-attachment: local;
+  background-position: 0 8px;
   background-image: repeating-linear-gradient(
     to bottom,
     transparent,

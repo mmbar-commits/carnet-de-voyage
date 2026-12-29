@@ -562,7 +562,7 @@ export function CarnetTab() {
           </label>
           <textarea
             id="carnet-memory-textarea"
-            rows={5}
+            rows={9}
             readOnly={!canEdit}
             value={localNote}
             onChange={(e) => handleNoteChange(e.target.value)}

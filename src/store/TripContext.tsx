@@ -2900,10 +2900,98 @@ export function TripProvider({ children }: { children: ReactNode }) {
   const addExpense = useCallback(
     (expense: Omit<Expense, 'id'>) => {
       const tripCurrency = bundleRef.current.state.currencies.tripCurrency;
-      mutate((prev) => ({
-        ...prev,
-        expenses: [...prev.expenses, { ...expense, id: generateId('exp') }],
-      }));
+      mutate((prev) => {
+        const targetStep = expense.linkedStepId
+          ? prev.steps.find((s) => s.id === expense.linkedStepId)
+          : undefined;
+
+        if (!targetStep) {
+          return {
+            ...prev,
+            expenses: [...prev.expenses, { ...expense, id: generateId('exp') }],
+          };
+        }
+
+        const newStepExpId = generateId('sexp');
+        const newExpense: Expense = {
+          ...expense,
+          dayId: targetStep.dayId,
+          id: generateId('exp'),
+          linkedStepId: targetStep.id,
+          linkedStepExpenseId: newStepExpId,
+        };
+
+        const existingItems = targetStep.expenses ?? [];
+        const newStepItem: import('../types/trip').StepExpenseItem = {
+          id: newStepExpId,
+          label: expense.title,
+          amount: expense.amountGbp,
+          category: expense.category,
+          paymentMethod: expense.paymentMethod,
+          paid: expense.paid,
+          note: expense.note,
+          people: expense.forAll
+            ? undefined
+            : expense.people && expense.people.length > 0
+              ? expense.people
+              : expense.person
+                ? [expense.person]
+                : undefined,
+          forAll: expense.forAll,
+        };
+
+        let nextExpenses = [...prev.expenses, newExpense];
+        let nextStepItems: import('../types/trip').StepExpenseItem[];
+
+        if (
+          existingItems.length === 0 &&
+          typeof targetStep.costGbp === 'number' &&
+          targetStep.costGbp > 0
+        ) {
+          const singleLinked = prev.expenses.find(
+            (e) => e.linkedStepId === targetStep.id && !e.linkedStepExpenseId
+          );
+          const migratedItemId = generateId('sexp');
+          if (singleLinked) {
+            nextExpenses = nextExpenses.map((e) =>
+              e.id === singleLinked.id
+                ? { ...e, linkedStepExpenseId: migratedItemId }
+                : e
+            );
+          }
+          nextStepItems = [
+            {
+              id: migratedItemId,
+              label: singleLinked?.title ?? targetStep.title,
+              amount: targetStep.costGbp,
+              category: singleLinked?.category,
+              paymentMethod: singleLinked?.paymentMethod,
+              paid: singleLinked?.paid,
+              note: singleLinked?.note,
+              people: singleLinked?.people,
+              forAll: singleLinked?.forAll,
+            },
+            newStepItem,
+          ];
+        } else {
+          nextStepItems = [...existingItems, newStepItem];
+        }
+
+        const computedCost =
+          Math.round(
+            nextStepItems.reduce((sum, item) => sum + item.amount, 0) * 100
+          ) / 100;
+
+        return {
+          ...prev,
+          steps: prev.steps.map((s) =>
+            s.id === targetStep.id
+              ? { ...s, expenses: nextStepItems, costGbp: computedCost }
+              : s
+          ),
+          expenses: nextExpenses,
+        };
+      });
       const formattedFr = formatCurrencyAmount(expense.amountGbp, tripCurrency, 'fr-FR');
       const formattedEn = formatCurrencyAmount(expense.amountGbp, tripCurrency, 'en-GB');
       notifyTripChange({
@@ -2921,10 +3009,153 @@ export function TripProvider({ children }: { children: ReactNode }) {
     (expenseId: string, patch: Partial<Omit<Expense, 'id'>>) => {
       const existing = bundleRef.current.state.expenses.find((e) => e.id === expenseId);
       const tripCurrency = bundleRef.current.state.currencies.tripCurrency;
-      mutate((prev) => ({
-        ...prev,
-        expenses: prev.expenses.map((e) => (e.id === expenseId ? { ...e, ...patch } : e)),
-      }));
+      mutate((prev) => {
+        const oldExp = prev.expenses.find((e) => e.id === expenseId);
+        if (!oldExp) return prev;
+
+        const mergedExp: Expense = { ...oldExp, ...patch };
+        const oldStepId = oldExp.linkedStepId;
+        const newStepId = mergedExp.linkedStepId;
+
+        const buildStepItem = (
+          itemId: string,
+          exp: Expense
+        ): import('../types/trip').StepExpenseItem => ({
+          id: itemId,
+          label: exp.title,
+          amount: exp.amountGbp,
+          category: exp.category,
+          paymentMethod: exp.paymentMethod,
+          paid: exp.paid,
+          note: exp.note,
+          people: exp.forAll
+            ? undefined
+            : exp.people && exp.people.length > 0
+              ? exp.people
+              : exp.person
+                ? [exp.person]
+                : undefined,
+          forAll: exp.forAll,
+        });
+
+        let nextSteps = prev.steps;
+        let nextExpenses = prev.expenses;
+
+        // 1. If unlinked or moved away from oldStepId, remove from old step
+        if (oldStepId && oldStepId !== newStepId) {
+          nextSteps = nextSteps.map((step) => {
+            if (step.id !== oldStepId) return step;
+            if (oldExp.linkedStepExpenseId && step.expenses && step.expenses.length > 0) {
+              const remaining = step.expenses.filter(
+                (item) => item.id !== oldExp.linkedStepExpenseId
+              );
+              const nextCost =
+                remaining.length > 0
+                  ? Math.round(remaining.reduce((sum, item) => sum + item.amount, 0) * 100) / 100
+                  : undefined;
+              return {
+                ...step,
+                expenses: remaining.length > 0 ? remaining : undefined,
+                costGbp: nextCost,
+              };
+            }
+            return { ...step, costGbp: undefined, expenses: undefined };
+          });
+          mergedExp.linkedStepExpenseId = undefined;
+        }
+
+        // 2. If linked to a step (same or newly linked), sync into target step
+        const targetStep = newStepId
+          ? nextSteps.find((s) => s.id === newStepId)
+          : undefined;
+
+        if (targetStep) {
+          mergedExp.dayId = targetStep.dayId;
+          const existingItems = targetStep.expenses ?? [];
+
+          if (
+            oldStepId === newStepId &&
+            mergedExp.linkedStepExpenseId &&
+            existingItems.some((it) => it.id === mergedExp.linkedStepExpenseId)
+          ) {
+            // Update existing itemized entry in place
+            const updatedItems = existingItems.map((it) =>
+              it.id === mergedExp.linkedStepExpenseId
+                ? buildStepItem(it.id, mergedExp)
+                : it
+            );
+            const nextCost =
+              Math.round(updatedItems.reduce((sum, it) => sum + it.amount, 0) * 100) / 100;
+            nextSteps = nextSteps.map((s) =>
+              s.id === targetStep.id
+                ? { ...s, expenses: updatedItems, costGbp: nextCost }
+                : s
+            );
+          } else if (oldStepId === newStepId && existingItems.length === 0) {
+            // Single-cost linked expense updated in place
+            nextSteps = nextSteps.map((s) =>
+              s.id === targetStep.id ? { ...s, costGbp: mergedExp.amountGbp } : s
+            );
+          } else {
+            // Newly linked to targetStep -> append as StepExpenseItem
+            const newStepExpId = generateId('sexp');
+            mergedExp.linkedStepExpenseId = newStepExpId;
+            const newItem = buildStepItem(newStepExpId, mergedExp);
+
+            let nextStepItems: import('../types/trip').StepExpenseItem[];
+            if (
+              existingItems.length === 0 &&
+              typeof targetStep.costGbp === 'number' &&
+              targetStep.costGbp > 0
+            ) {
+              const singleLinked = nextExpenses.find(
+                (e) =>
+                  e.id !== expenseId &&
+                  e.linkedStepId === targetStep.id &&
+                  !e.linkedStepExpenseId
+              );
+              const migratedItemId = generateId('sexp');
+              if (singleLinked) {
+                nextExpenses = nextExpenses.map((e) =>
+                  e.id === singleLinked.id
+                    ? { ...e, linkedStepExpenseId: migratedItemId }
+                    : e
+                );
+              }
+              nextStepItems = [
+                {
+                  id: migratedItemId,
+                  label: singleLinked?.title ?? targetStep.title,
+                  amount: targetStep.costGbp,
+                  category: singleLinked?.category,
+                  paymentMethod: singleLinked?.paymentMethod,
+                  paid: singleLinked?.paid,
+                  note: singleLinked?.note,
+                  people: singleLinked?.people,
+                  forAll: singleLinked?.forAll,
+                },
+                newItem,
+              ];
+            } else {
+              nextStepItems = [...existingItems, newItem];
+            }
+
+            const nextCost =
+              Math.round(nextStepItems.reduce((sum, it) => sum + it.amount, 0) * 100) / 100;
+            nextSteps = nextSteps.map((s) =>
+              s.id === targetStep.id
+                ? { ...s, expenses: nextStepItems, costGbp: nextCost }
+                : s
+            );
+          }
+        }
+
+        return {
+          ...prev,
+          steps: nextSteps,
+          expenses: nextExpenses.map((e) => (e.id === expenseId ? mergedExp : e)),
+        };
+      });
       const nextTitle = patch.title ?? existing?.title ?? 'Dépense';
       const nextAmount = patch.amountGbp ?? existing?.amountGbp;
       const suffixFr =

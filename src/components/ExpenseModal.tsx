@@ -418,6 +418,26 @@ export function ExpenseModal({
   );
   const [paid, setPaid] = useState(initialExpense?.paid ?? defaultPaid ?? false);
   const [note, setNote] = useState(initialExpense?.note ?? '');
+  const [linkedStepId, setLinkedStepId] = useState(
+    initialExpense?.linkedStepId ?? ''
+  );
+
+  const dayStepsForSelectedDay = useMemo(
+    () =>
+      dayId && dayId !== 'global'
+        ? state.steps
+            .filter((s) => s.dayId === dayId)
+            .sort((a, b) => a.order - b.order)
+        : [],
+    [dayId, state.steps]
+  );
+
+  useEffect(() => {
+    if (hideDaySelector || !linkedStepId) return;
+    if (!dayStepsForSelectedDay.some((s) => s.id === linkedStepId)) {
+      setLinkedStepId('');
+    }
+  }, [dayStepsForSelectedDay, hideDaySelector, linkedStepId]);
 
   // Handle Android back button: close modal cleanly
   useModalBackHandler(true, onClose);
@@ -561,6 +581,15 @@ export function ExpenseModal({
       people: cleanPeople,
     });
 
+    const resolvedLinkedStepId = hideDaySelector
+      ? initialExpense?.linkedStepId
+      : linkedStepId || undefined;
+    const resolvedLinkedStepExpenseId =
+      !hideDaySelector &&
+      resolvedLinkedStepId !== initialExpense?.linkedStepId
+        ? undefined
+        : initialExpense?.linkedStepExpenseId;
+
     onSave({
       dayId,
       title: title.trim(),
@@ -572,8 +601,8 @@ export function ExpenseModal({
       people: !forAll && cleanPeople.length > 0 ? cleanPeople : undefined,
       forAll: forAll || undefined,
       note: note.trim() || undefined,
-      linkedStepId: initialExpense?.linkedStepId,
-      linkedStepExpenseId: initialExpense?.linkedStepExpenseId,
+      linkedStepId: resolvedLinkedStepId,
+      linkedStepExpenseId: resolvedLinkedStepExpenseId,
       isTowerHamletsBenefit: initialExpense?.isTowerHamletsBenefit,
       savedGbp: initialExpense?.savedGbp,
     });
@@ -1123,6 +1152,46 @@ export function ExpenseModal({
                   </div>
                 )}
 
+                {!hideDaySelector && dayStepsForSelectedDay.length > 0 && (
+                  <div>
+                    <label
+                      htmlFor="quiz-expense-step-input"
+                      className="mb-1 block text-[11px] font-normal uppercase tracking-wider text-[#5F7067]"
+                    >
+                      {lang === 'fr'
+                        ? 'Activité associée (optionnel)'
+                        : 'Linked activity (optional)'}
+                    </label>
+                    <select
+                      id="quiz-expense-step-input"
+                      value={linkedStepId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setLinkedStepId(nextId);
+                        if (nextId && !title.trim()) {
+                          const picked = dayStepsForSelectedDay.find(
+                            (s) => s.id === nextId
+                          );
+                          if (picked) setTitle(picked.title);
+                        }
+                      }}
+                      className="w-full rounded-2xl border border-[#ECE7DE] bg-white px-3.5 py-2.5 text-[13.5px] font-normal text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
+                    >
+                      <option value="">
+                        {lang === 'fr'
+                          ? 'Aucune (dépense libre)'
+                          : 'None (standalone expense)'}
+                      </option>
+                      {dayStepsForSelectedDay.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.timeStart ? `${s.timeStart} · ` : ''}
+                          {s.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
                 {/* Paid Toggle Switch */}
                 <button
                   type="button"
@@ -1306,6 +1375,46 @@ export function ExpenseModal({
                       </option>
                     );
                   })}
+                </select>
+              </div>
+            )}
+
+            {!hideDaySelector && dayStepsForSelectedDay.length > 0 && (
+              <div>
+                <label
+                  htmlFor="expense-step-input"
+                  className="mb-1 block text-[11px] font-normal uppercase tracking-wider text-[#5F7067]"
+                >
+                  {lang === 'fr'
+                    ? 'Activité associée (optionnel)'
+                    : 'Linked activity (optional)'}
+                </label>
+                <select
+                  id="expense-step-input"
+                  value={linkedStepId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setLinkedStepId(nextId);
+                    if (nextId && !title.trim()) {
+                      const picked = dayStepsForSelectedDay.find(
+                        (s) => s.id === nextId
+                      );
+                      if (picked) setTitle(picked.title);
+                    }
+                  }}
+                  className="w-full rounded-xl border border-[#ECE7DE] bg-white px-3 py-2.5 font-normal text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
+                >
+                  <option value="">
+                    {lang === 'fr'
+                      ? 'Aucune (dépense libre)'
+                      : 'None (standalone expense)'}
+                  </option>
+                  {dayStepsForSelectedDay.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.timeStart ? `${s.timeStart} · ` : ''}
+                      {s.title}
+                    </option>
+                  ))}
                 </select>
               </div>
             )}

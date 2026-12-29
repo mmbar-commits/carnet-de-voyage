@@ -384,17 +384,8 @@ export function PlanningTab() {
                             return (
                               <div
                                 key={grp.key}
-                                className="flex min-w-0 flex-col divide-y divide-[#F6F2EA]"
+                                className="flex min-w-0 flex-col divide-y divide-[#F2EDE4]"
                               >
-                                <div className="flex items-center gap-1.5 px-3.5 pt-2.5 pb-1">
-                                  <span
-                                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${theme.badgeBgClass}`}
-                                  />
-                                  <span className="truncate text-[10.5px] font-medium text-[#5F7067]">
-                                    {grp.label}
-                                  </span>
-                                </div>
-
                                 {grp.steps.map((step) => {
                                   const isMeal = step.kind === 'repas';
                                   const isTransport = step.kind === 'transport';
@@ -403,10 +394,6 @@ export function PlanningTab() {
                                   )
                                     ? step.transportMode
                                     : 'autre';
-                                  const showLoc =
-                                    step.location &&
-                                    step.location.toLowerCase() !==
-                                      state.meta.destination.toLowerCase();
 
                                   return (
                                     <button
@@ -414,17 +401,17 @@ export function PlanningTab() {
                                       type="button"
                                       id={`overview-step-${step.id}`}
                                       onClick={() => setSelectedStepId(step.id)}
-                                      className="flex flex-1 flex-col justify-start px-3.5 pt-1 pb-2.5 text-left transition hover:bg-[#FAF8F4] active:bg-[#F5F1E8]"
+                                      className="flex flex-1 flex-col justify-center px-3.5 py-2.5 text-left transition hover:bg-[#FAF8F4] active:bg-[#F5F1E8]"
                                     >
-                                      <div className="flex items-center gap-1.5">
+                                      <div className="flex min-w-0 items-center gap-1.5">
                                         <span
-                                          className={`text-[11px] font-medium tabular-nums ${
+                                          className={`shrink-0 text-[11px] font-medium tabular-nums ${
                                             step.done ? 'text-[#A8B1AC]' : 'text-[#8F7038]'
                                           }`}
                                         >
                                           {step.timeStart}
                                         </span>
-                                        <span className="relative inline-flex shrink-0 items-center justify-center">
+                                        <span className="inline-flex shrink-0 items-center">
                                           {isMeal ? (
                                             <UtensilsCrossed
                                               className={`h-3 w-3 stroke-[1.6] text-[#B39258] ${
@@ -449,39 +436,21 @@ export function PlanningTab() {
                                             <Check className="ml-0.5 h-2.5 w-2.5 stroke-[2.6] text-[#6E8579]" />
                                           )}
                                         </span>
+                                        <span
+                                          className={`h-1.5 w-1.5 shrink-0 rounded-full ${theme.badgeBgClass}`}
+                                        />
+                                        <span className="min-w-0 truncate text-[10.5px] font-light text-[#5F7067]">
+                                          {grp.label}
+                                        </span>
                                       </div>
 
                                       <p
-                                        className={`mt-0.5 line-clamp-2 text-[12.5px] font-normal leading-snug ${
+                                        className={`mt-0.5 truncate text-[13px] font-normal leading-snug ${
                                           step.done ? 'text-[#8A9690]' : 'text-[#143B2B]'
                                         }`}
                                       >
                                         {step.title}
                                       </p>
-
-                                      {(showLoc ||
-                                        (typeof step.costGbp === 'number' &&
-                                          step.costGbp > 0)) && (
-                                        <p
-                                          className={`mt-0.5 truncate text-[10.5px] font-light ${
-                                            step.done ? 'text-[#A3AEA8]' : 'text-[#5F7067]'
-                                          }`}
-                                        >
-                                          {[
-                                            showLoc ? step.location : null,
-                                            typeof step.costGbp === 'number' &&
-                                            step.costGbp > 0
-                                              ? formatCurrencyAmount(
-                                                  step.costGbp,
-                                                  state.currencies.tripCurrency,
-                                                  locale
-                                                )
-                                              : null,
-                                          ]
-                                            .filter(Boolean)
-                                            .join(' · ')}
-                                        </p>
-                                      )}
                                     </button>
                                   );
                                 })}

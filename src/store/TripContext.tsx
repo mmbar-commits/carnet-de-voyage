@@ -2095,6 +2095,28 @@ export function TripProvider({ children }: { children: ReactNode }) {
     [refreshAccess]
   );
 
+  const formatStepWhen = useCallback(
+    (
+      dayId: string | undefined,
+      timeStart: string | undefined,
+      timeEnd: string | undefined,
+      targetLang: 'fr' | 'en'
+    ): string => {
+      const day = dayId ? days.find((d) => d.id === dayId) : undefined;
+      const parts: string[] = [];
+      if (day) {
+        const lbl = getDayLabel(day, targetLang);
+        parts.push(`${lbl.weekdayShort} ${lbl.dateShort}`);
+      }
+      const start = (timeStart ?? '').trim();
+      const end = (timeEnd ?? '').trim();
+      const timeStr = start ? (end ? `${start}–${end}` : start) : '';
+      if (timeStr) parts.push(timeStr);
+      return parts.length > 0 ? ` (${parts.join(' · ')})` : '';
+    },
+    [days]
+  );
+
   const toggleStepDone = useCallback(
     (stepId: string) => {
       const existing = bundleRef.current.state.steps.find((s) => s.id === stepId);
@@ -2114,20 +2136,22 @@ export function TripProvider({ children }: { children: ReactNode }) {
       });
       if (existing) {
         const nextDone = !existing.done;
+        const whenFr = formatStepWhen(existing.dayId, existing.timeStart, existing.timeEnd, 'fr');
+        const whenEn = formatStepWhen(existing.dayId, existing.timeStart, existing.timeEnd, 'en');
         notifyTripChange({
           changeSummaryFr: nextDone
-            ? `a marqué « ${existing.title} » comme fait`
-            : `a marqué « ${existing.title} » comme à faire`,
+            ? `a marqué « ${existing.title} » comme fait${whenFr}`
+            : `a marqué « ${existing.title} » comme à faire${whenFr}`,
           changeSummaryEn: nextDone
-            ? `marked "${existing.title}" as done`
-            : `marked "${existing.title}" as not done`,
+            ? `marked "${existing.title}" as done${whenEn}`
+            : `marked "${existing.title}" as not done${whenEn}`,
           sectionLabel: 'Planning',
           tab: 'planning',
           dayId: existing.dayId,
         });
       }
     },
-    [mutate, notifyTripChange]
+    [formatStepWhen, mutate, notifyTripChange]
   );
 
   const cycleStepBookingStatus = useCallback(
@@ -2148,16 +2172,18 @@ export function TripProvider({ children }: { children: ReactNode }) {
         }),
       }));
       if (existing && nextStatus) {
+        const whenFr = formatStepWhen(existing.dayId, existing.timeStart, existing.timeEnd, 'fr');
+        const whenEn = formatStepWhen(existing.dayId, existing.timeStart, existing.timeEnd, 'en');
         notifyTripChange({
-          changeSummaryFr: `a changé la réservation de « ${existing.title} » (${getBookingLabel(nextStatus, 'fr')})`,
-          changeSummaryEn: `changed booking for "${existing.title}" (${getBookingLabel(nextStatus, 'en')})`,
+          changeSummaryFr: `a changé la réservation de « ${existing.title} » : ${getBookingLabel(nextStatus, 'fr')}${whenFr}`,
+          changeSummaryEn: `changed booking for "${existing.title}": ${getBookingLabel(nextStatus, 'en')}${whenEn}`,
           sectionLabel: 'Planning',
           tab: 'planning',
           dayId: existing.dayId,
         });
       }
     },
-    [mutate, notifyTripChange]
+    [formatStepWhen, mutate, notifyTripChange]
   );
 
   const setStepBookingStatus = useCallback(
@@ -2168,16 +2194,18 @@ export function TripProvider({ children }: { children: ReactNode }) {
         steps: prev.steps.map((s) => (s.id === stepId ? { ...s, bookingStatus: status } : s)),
       }));
       if (existing && existing.bookingStatus !== status) {
+        const whenFr = formatStepWhen(existing.dayId, existing.timeStart, existing.timeEnd, 'fr');
+        const whenEn = formatStepWhen(existing.dayId, existing.timeStart, existing.timeEnd, 'en');
         notifyTripChange({
-          changeSummaryFr: `a changé la réservation de « ${existing.title} » (${getBookingLabel(status, 'fr')})`,
-          changeSummaryEn: `changed booking for "${existing.title}" (${getBookingLabel(status, 'en')})`,
+          changeSummaryFr: `a changé la réservation de « ${existing.title} » : ${getBookingLabel(status, 'fr')}${whenFr}`,
+          changeSummaryEn: `changed booking for "${existing.title}": ${getBookingLabel(status, 'en')}${whenEn}`,
           sectionLabel: 'Planning',
           tab: 'planning',
           dayId: existing.dayId,
         });
       }
     },
-    [mutate, notifyTripChange]
+    [formatStepWhen, mutate, notifyTripChange]
   );
 
   const addStep = useCallback(
@@ -2268,16 +2296,22 @@ export function TripProvider({ children }: { children: ReactNode }) {
       if (authRequired && authUserRef.current && bundleRef.current.code && canEditRef.current) {
         const currentState = bundleRef.current.state;
         const targetDay = days.find((d) => d.id === stepInput.dayId);
-        const dayLabel = targetDay
-          ? `${lang === 'fr' ? 'Jour' : 'Day'} ${targetDay.dayNumber}`
+        const dayLbl = targetDay ? getDayLabel(targetDay, lang) : null;
+        const dayLabel = targetDay && dayLbl
+          ? `${lang === 'fr' ? 'J' : 'D'}${targetDay.dayNumber} · ${dayLbl.weekdayShort} ${dayLbl.dateShort}`
           : '';
+        const timeRange = stepInput.timeStart
+          ? stepInput.timeEnd
+            ? `${stepInput.timeStart}–${stepInput.timeEnd}`
+            : stepInput.timeStart
+          : undefined;
         void sendStepAddedNotificationRemote({
           familyCode: bundleRef.current.code,
           tripTitle: currentState.meta.title || bundleRef.current.code,
           dayId: stepInput.dayId,
           dayLabel,
           stepTitle: stepInput.title,
-          timeStart: stepInput.timeStart,
+          timeStart: timeRange,
           language: lang,
         });
       }
@@ -2422,15 +2456,19 @@ export function TripProvider({ children }: { children: ReactNode }) {
       const existing = bundleRef.current.state.steps.find((s) => s.id === stepId);
       const nextTitle = patch.title ?? existing?.title ?? 'Étape';
       const nextDayId = patch.dayId ?? existing?.dayId;
+      const nextTimeStart = patch.timeStart ?? existing?.timeStart;
+      const nextTimeEnd = 'timeEnd' in patch ? patch.timeEnd : existing?.timeEnd;
+      const whenFr = formatStepWhen(nextDayId, nextTimeStart, nextTimeEnd, 'fr');
+      const whenEn = formatStepWhen(nextDayId, nextTimeStart, nextTimeEnd, 'en');
       notifyTripChange({
-        changeSummaryFr: `a modifié l’étape « ${nextTitle} »`,
-        changeSummaryEn: `updated step "${nextTitle}"`,
+        changeSummaryFr: `a modifié l’étape « ${nextTitle} »${whenFr}`,
+        changeSummaryEn: `updated step "${nextTitle}"${whenEn}`,
         sectionLabel: 'Planning',
         tab: 'planning',
         dayId: nextDayId,
       });
     },
-    [mutate, notifyTripChange]
+    [formatStepWhen, mutate, notifyTripChange]
   );
 
   const addStepExpense = useCallback(
@@ -2520,16 +2558,18 @@ export function TripProvider({ children }: { children: ReactNode }) {
         expenses: prev.expenses.filter((e) => e.linkedStepId !== stepId),
       }));
       if (existing) {
+        const whenFr = formatStepWhen(existing.dayId, existing.timeStart, existing.timeEnd, 'fr');
+        const whenEn = formatStepWhen(existing.dayId, existing.timeStart, existing.timeEnd, 'en');
         notifyTripChange({
-          changeSummaryFr: `a supprimé l’étape « ${existing.title} »`,
-          changeSummaryEn: `deleted step "${existing.title}"`,
+          changeSummaryFr: `a supprimé l’étape « ${existing.title} »${whenFr}`,
+          changeSummaryEn: `deleted step "${existing.title}"${whenEn}`,
           sectionLabel: 'Planning',
           tab: 'planning',
           dayId: existing.dayId,
         });
       }
     },
-    [mutate, notifyTripChange]
+    [formatStepWhen, mutate, notifyTripChange]
   );
 
   const moveStepOrder = useCallback(
@@ -2562,9 +2602,11 @@ export function TripProvider({ children }: { children: ReactNode }) {
         };
       });
       if (existing) {
+        const whenFr = formatStepWhen(existing.dayId, existing.timeStart, existing.timeEnd, 'fr');
+        const whenEn = formatStepWhen(existing.dayId, existing.timeStart, existing.timeEnd, 'en');
         notifyTripChange({
-          changeSummaryFr: `a réorganisé « ${existing.title} » dans le planning`,
-          changeSummaryEn: `reordered "${existing.title}" in the schedule`,
+          changeSummaryFr: `a réorganisé « ${existing.title} » dans le planning${whenFr}`,
+          changeSummaryEn: `reordered "${existing.title}" in the schedule${whenEn}`,
           sectionLabel: 'Planning',
           tab: 'planning',
           dayId: existing.dayId,
@@ -2573,7 +2615,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
         });
       }
     },
-    [mutate, notifyTripChange]
+    [formatStepWhen, mutate, notifyTripChange]
   );
 
   const moveStepToDay = useCallback(
@@ -2596,15 +2638,24 @@ export function TripProvider({ children }: { children: ReactNode }) {
         };
       });
       const targetDay = days.find((d) => d.id === targetDayId);
-      const targetLabelFr = targetDay
-        ? `J${targetDay.dayNumber} · ${getDayLabel(targetDay, 'fr').dateShort}`
-        : targetDayId;
-      const targetLabelEn = targetDay
-        ? `D${targetDay.dayNumber} · ${getDayLabel(targetDay, 'en').dateShort}`
-        : targetDayId;
+      const targetLblFr = targetDay ? getDayLabel(targetDay, 'fr') : null;
+      const targetLblEn = targetDay ? getDayLabel(targetDay, 'en') : null;
+      const targetLabelFr =
+        targetDay && targetLblFr
+          ? `J${targetDay.dayNumber} · ${targetLblFr.weekdayShort} ${targetLblFr.dateShort}`
+          : targetDayId;
+      const targetLabelEn =
+        targetDay && targetLblEn
+          ? `D${targetDay.dayNumber} · ${targetLblEn.weekdayShort} ${targetLblEn.dateShort}`
+          : targetDayId;
+      const timeStr = existing.timeStart
+        ? existing.timeEnd
+          ? ` (${existing.timeStart}–${existing.timeEnd})`
+          : ` (${existing.timeStart})`
+        : '';
       notifyTripChange({
-        changeSummaryFr: `a déplacé « ${existing.title} » vers ${targetLabelFr}`,
-        changeSummaryEn: `moved "${existing.title}" to ${targetLabelEn}`,
+        changeSummaryFr: `a déplacé « ${existing.title} » vers ${targetLabelFr}${timeStr}`,
+        changeSummaryEn: `moved "${existing.title}" to ${targetLabelEn}${timeStr}`,
         sectionLabel: 'Planning',
         tab: 'planning',
         dayId: targetDayId,

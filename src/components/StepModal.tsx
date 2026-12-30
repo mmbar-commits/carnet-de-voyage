@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2, MapPin, Trash2, X } from 'lucide-react';
 import { formatCurrencyAmount } from '../data/currencies';
@@ -104,6 +104,29 @@ export function StepModal({
   );
   const [suggestLoading, setSuggestLoading] = useState(false);
   const suppressQueryRef = useRef<string | null>(null);
+  const formBodyRef = useRef<HTMLDivElement | null>(null);
+  const locationFieldRef = useRef<HTMLDivElement | null>(null);
+
+  const scrollLocationFieldToTop = useCallback(() => {
+    const container = formBodyRef.current;
+    const field = locationFieldRef.current;
+    if (!container || !field) return;
+    const containerRect = container.getBoundingClientRect();
+    const fieldRect = field.getBoundingClientRect();
+    const delta = fieldRect.top - containerRect.top - 10;
+    container.scrollTo({
+      top: Math.max(0, container.scrollTop + delta),
+      behavior: 'smooth',
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!locationSuggestOpen || placeSuggestions.length === 0) return;
+    const timer = window.setTimeout(() => {
+      scrollLocationFieldToTop();
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [locationSuggestOpen, placeSuggestions.length, scrollLocationFieldToTop]);
 
   // Refresh global provider setting when modal opens
   useEffect(() => {
@@ -288,7 +311,10 @@ export function StepModal({
         </div>
 
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-5 py-4 text-[13px]">
+          <div
+            ref={formBodyRef}
+            className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-5 py-4 text-[13px]"
+          >
           <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-[#E7E2D8] bg-white p-1">
             {(
               [
@@ -428,7 +454,7 @@ export function StepModal({
           </div>
 
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <div className="relative">
+            <div ref={locationFieldRef} className="relative">
               <div className="mb-1 flex items-center justify-between gap-2">
                 <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]">
                   {isTransport ? tm.transportLocationLabel : tm.locationLabel}
@@ -442,7 +468,11 @@ export function StepModal({
                 type="text"
                 autoComplete="off"
                 value={location}
-                onFocus={() => setLocationSuggestOpen(true)}
+                onFocus={() => {
+                  setLocationSuggestOpen(true);
+                  window.setTimeout(scrollLocationFieldToTop, 140);
+                  window.setTimeout(scrollLocationFieldToTop, 360);
+                }}
                 onBlur={() => {
                   window.setTimeout(() => {
                     setLocationSuggestOpen(false);
@@ -462,7 +492,7 @@ export function StepModal({
               />
               {locationSuggestOpen && placeSuggestions.length > 0 && (
                 <div className="mt-1.5 overflow-hidden rounded-xl border border-[#DFD8C9] bg-white shadow-md">
-                  <ul className="divide-y divide-[#F2EDE4]">
+                  <ul className="max-h-44 divide-y divide-[#F2EDE4] overflow-y-auto overscroll-contain">
                     {placeSuggestions.map((place) => (
                       <li key={place.id}>
                         <button

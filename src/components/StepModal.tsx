@@ -49,6 +49,34 @@ const BOOKING_OPTIONS: BookingStatus[] = [
   'entree_libre',
 ];
 
+function getCurrentFloored5MinTime(timezone?: string): string {
+  const now = new Date();
+  let hours = now.getHours();
+  let minutes = now.getMinutes();
+
+  if (timezone) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: timezone,
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      }).formatToParts(now);
+      const hVal = Number(parts.find((p) => p.type === 'hour')?.value);
+      const mVal = Number(parts.find((p) => p.type === 'minute')?.value);
+      if (Number.isFinite(hVal) && Number.isFinite(mVal)) {
+        hours = hVal % 24;
+        minutes = mVal;
+      }
+    } catch {
+      // Fallback to device local time
+    }
+  }
+
+  const flooredMinutes = Math.floor(minutes / 5) * 5;
+  return `${String(hours).padStart(2, '0')}h${String(flooredMinutes).padStart(2, '0')}`;
+}
+
 export function StepModal({
   defaultDayId,
   initialStep,
@@ -69,7 +97,9 @@ export function StepModal({
       ? initialStep.transportMode
       : 'avion'
   );
-  const [timeStart, setTimeStart] = useState(initialStep?.timeStart ?? '10h30');
+  const [timeStart, setTimeStart] = useState(
+    () => initialStep?.timeStart ?? getCurrentFloored5MinTime(state.meta.timezone)
+  );
   const [timeEnd, setTimeEnd] = useState(initialStep?.timeEnd ?? '');
   const [title, setTitle] = useState(initialStep?.title ?? '');
   const [location, setLocation] = useState(initialStep?.location ?? '');

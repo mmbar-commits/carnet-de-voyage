@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Clock,
   CreditCard,
   Delete,
   Plus,
@@ -755,13 +756,14 @@ export function ExpenseModal({
     allSelectablePeople,
   ]);
 
-  const commitSave = () => {
+  const commitSave = (paidOverride?: boolean) => {
     const numeric = Number(amountGbp.replace(',', '.'));
     if (!title.trim() || Number.isNaN(numeric) || numeric < 0) return;
 
     const amountInTrip =
       !sameCurrency && inputCurrency === 'home' ? numeric / homePerTrip : numeric;
     const cleanPeople = forAll ? [] : selectedPeople.filter(Boolean);
+    const resolvedPaid = paidOverride ?? paid;
 
     saveLastExpensePrefs(authUser?.id, activeTripId, {
       paymentMethod: paymentMethod || undefined,
@@ -784,7 +786,7 @@ export function ExpenseModal({
       title: title.trim(),
       category,
       amountGbp: Math.round(amountInTrip * 100) / 100,
-      paid,
+      paid: resolvedPaid,
       paymentMethod: paymentMethod || undefined,
       person: !forAll && cleanPeople.length === 1 ? cleanPeople[0] : undefined,
       people: !forAll && cleanPeople.length > 0 ? cleanPeople : undefined,
@@ -1343,30 +1345,6 @@ export function ExpenseModal({
 
                 {renderLinkedStepPicker('quiz', 'rounded-2xl')}
 
-                {/* Paid Toggle Switch */}
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={paid}
-                  onClick={() => setPaid((v) => !v)}
-                  className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[#ECE7DE] bg-white px-4 py-3 text-left"
-                >
-                  <span className="text-[14px] font-normal text-[#143B2B]">
-                    {t.budget.alreadyPaid}
-                  </span>
-                  <span
-                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                      paid ? 'bg-[#143B2B]' : 'bg-[#D8CEBC]'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
-                        paid ? 'translate-x-5.5' : 'translate-x-0.5'
-                      }`}
-                    />
-                  </span>
-                </button>
-
                 {/* Optional Note */}
                 {showNoteField ? (
                   <div>
@@ -1434,19 +1412,34 @@ export function ExpenseModal({
               )}
 
               {quizStep === 5 && (
-                <button
-                  id="save-expense-submit"
-                  type="submit"
-                  form="expense-quiz-final-form"
-                  disabled={!title.trim() || !hasValidAmount}
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#143B2B] py-3.5 text-[14.5px] font-medium text-[#FAF8F4] transition active:scale-[0.99] disabled:opacity-40"
-                >
-                  <Check className="h-4 w-4 stroke-[2.2]" />
-                  <span>
+                <div>
+                  <p className="mb-1.5 text-center text-[10.5px] font-medium uppercase tracking-[0.14em] text-[#5F7067]">
                     {t.save}
                     {formattedActiveAmount ? ` · ${formattedActiveAmount}` : ''}
-                  </span>
-                </button>
+                  </p>
+                  <div className="grid grid-cols-2 overflow-hidden rounded-2xl shadow-xs">
+                    <button
+                      id="save-expense-submit"
+                      type="button"
+                      disabled={!title.trim() || !hasValidAmount}
+                      onClick={() => commitSave(true)}
+                      className="flex items-center justify-center gap-1.5 bg-[#143B2B] py-3.5 text-[14px] font-medium text-[#FAF8F4] transition active:opacity-90 disabled:opacity-40"
+                    >
+                      <Check className="h-4 w-4 stroke-[2.2]" />
+                      <span>{lang === 'fr' ? 'Déjà payé' : 'Already paid'}</span>
+                    </button>
+                    <button
+                      id="save-expense-unpaid-submit"
+                      type="button"
+                      disabled={!title.trim() || !hasValidAmount}
+                      onClick={() => commitSave(false)}
+                      className="flex items-center justify-center gap-1.5 border-l border-white/20 bg-[#B39258] py-3.5 text-[14px] font-medium text-white transition active:opacity-90 disabled:opacity-40"
+                    >
+                      <Clock className="h-4 w-4 stroke-[1.9]" />
+                      <span>{lang === 'fr' ? 'À payer' : 'To pay'}</span>
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
           )}

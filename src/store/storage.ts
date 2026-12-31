@@ -409,7 +409,10 @@ export function migrateTripState(
           typeof item === 'object' &&
           typeof item.id === 'string' &&
           typeof item.title === 'string' &&
-          (item.kind === 'activite' || item.kind === 'repas')
+          (item.kind === 'activite' ||
+            item.kind === 'repas' ||
+            item.kind === 'amis' ||
+            item.kind === 'autre')
       )
     : [];
 

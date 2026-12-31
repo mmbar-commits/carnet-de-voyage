@@ -6,8 +6,8 @@ import type { TabId } from '../types/trip';
 const NAV_ICONS: { id: TabId; icon: typeof CalendarDays }[] = [
   { id: 'planning', icon: CalendarDays },
   { id: 'carnet', icon: BookOpen },
-  { id: 'activites', icon: ListChecks },
   { id: 'budget', icon: Wallet },
+  { id: 'activites', icon: ListChecks },
   { id: 'infos', icon: Info },
 ];
 

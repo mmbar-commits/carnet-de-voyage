@@ -41,6 +41,7 @@ import {
 } from '../utils/placeSearch';
 import { TimePickerField } from './TimePickerField';
 
+type StatusFilter = 'all' | TripTodoStatus;
 type CategoryFilter = 'all' | TripTodoKind;
 
 const TODO_KINDS: TripTodoKind[] = ['activite', 'repas', 'amis', 'autre'];
@@ -138,7 +139,7 @@ export function ActivitesTab() {
   const todos = state.todos ?? [];
   const tripCurrencyChip = getCurrencyChipLabel(state.currencies.tripCurrency);
 
-  const [statusTab, setStatusTab] = useState<TripTodoStatus>('todo');
+  const [statusTab, setStatusTab] = useState<StatusFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
 
   // Add / Edit form state
@@ -162,6 +163,7 @@ export function ActivitesTab() {
 
   // Detail drawer & inline scheduler state
   const [selectedTodoId, setSelectedTodoId] = useState<string | null>(null);
+  const [drawerKindPickerOpen, setDrawerKindPickerOpen] = useState(false);
   const [expandedBonusId, setExpandedBonusId] = useState<string | null>(null);
   const [schedulingId, setSchedulingId] = useState<string | null>(null);
   const [schedulingBonusId, setSchedulingBonusId] = useState<string | null>(null);
@@ -268,12 +270,12 @@ export function ActivitesTab() {
       else if (st === 'next_trip') nextTrip += 1;
       else todo += 1;
     }
-    return { todo, done, next_trip: nextTrip };
+    return { all: todos.length, todo, done, next_trip: nextTrip };
   }, [todos, stepById]);
 
   const filteredTodos = useMemo(() => {
     return todos.filter((item) => {
-      if (getEffectiveStatus(item) !== statusTab) return false;
+      if (statusTab !== 'all' && getEffectiveStatus(item) !== statusTab) return false;
       if (categoryFilter !== 'all' && item.kind !== categoryFilter) return false;
       return true;
     });
@@ -295,7 +297,7 @@ export function ActivitesTab() {
   const openAddForm = () => {
     setEditingId(null);
     setFormKind(categoryFilter === 'all' ? 'activite' : categoryFilter);
-    setFormStatus(statusTab);
+    setFormStatus(statusTab === 'all' ? 'todo' : statusTab);
     setFormTitle('');
     setFormLocation('');
     setFormCostStr('');
@@ -318,6 +320,12 @@ export function ActivitesTab() {
     setLocSuggestOpen(false);
     setPlaceSuggestions([]);
     setShowForm(true);
+    window.setTimeout(() => {
+      document.getElementById('todo-form')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    }, 60);
   };
 
   const handleSaveForm = (e: FormEvent) => {
@@ -350,7 +358,9 @@ export function ActivitesTab() {
         estimatedCost: validCost,
       });
     }
-    setStatusTab(formStatus);
+    if (statusTab !== 'all') {
+      setStatusTab(formStatus);
+    }
     setShowForm(false);
     setEditingId(null);
   };
@@ -396,7 +406,9 @@ export function ActivitesTab() {
       estimatedCost: bonus.costGbp > 0 ? bonus.costGbp : undefined,
       bonusActivityId: bonus.id,
     });
-    setStatusTab(targetStatus);
+    if (statusTab !== 'all') {
+      setStatusTab(targetStatus);
+    }
   };
 
   const handleScheduleBonus = (bonus: BonusActivity) => {
@@ -465,10 +477,11 @@ export function ActivitesTab() {
         </div>
       )}
 
-      {/* 3 Status Tabs */}
-      <div className="grid grid-cols-3 gap-1 rounded-2xl border border-[#ECE7DE] bg-white p-1">
+      {/* 4 Status Tabs (Tous, À faire, Fait, Prochain voyage) */}
+      <div className="no-scrollbar flex items-center gap-1 overflow-x-auto rounded-2xl border border-[#ECE7DE] bg-white p-1">
         {(
           [
+            { id: 'all', label: isFr ? 'Tous' : 'All', count: counts.all },
             { id: 'todo', label: isFr ? 'À faire' : 'To do', count: counts.todo },
             { id: 'done', label: isFr ? 'Fait' : 'Done', count: counts.done },
             {
@@ -485,7 +498,7 @@ export function ActivitesTab() {
               id={`todo-status-tab-${tab.id}`}
               type="button"
               onClick={() => setStatusTab(tab.id)}
-              className={`flex items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11.5px] font-medium transition ${
+              className={`flex shrink-0 items-center justify-center gap-1 rounded-xl px-2.5 py-2 text-[11.5px] font-medium transition ${
                 active
                   ? tab.id === 'next_trip'
                     ? 'bg-[#B39258] text-white'
@@ -493,7 +506,7 @@ export function ActivitesTab() {
                   : 'text-[#5F7067] hover:text-[#143B2B]'
               }`}
             >
-              <span className="truncate">{tab.label}</span>
+              <span className="whitespace-nowrap">{tab.label}</span>
               <span
                 className={`rounded-full px-1.5 py-0.5 text-[9.5px] tabular-nums ${
                   active
@@ -793,6 +806,7 @@ export function ActivitesTab() {
             {filteredTodos.map((item) => {
               const effStatus = getEffectiveStatus(item);
               const isDone = effStatus === 'done';
+              const isNextTrip = effStatus === 'next_trip';
               const plannedDay = item.plannedDayId ? dayMap[item.plannedDayId] : undefined;
               const subtitle = [item.location, item.note].filter(Boolean).join(' · ');
 
@@ -804,6 +818,7 @@ export function ActivitesTab() {
                     onClick={() => {
                       setSelectedTodoId(item.id);
                       setSchedulingId(null);
+                      setDrawerKindPickerOpen(false);
                     }}
                     className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left transition hover:bg-[#FAF8F4] active:bg-[#F5F1E8]"
                   >
@@ -848,6 +863,14 @@ export function ActivitesTab() {
                     </div>
 
                     <div className="flex shrink-0 items-center gap-1.5">
+                      {statusTab === 'all' && isNextTrip && (
+                        <span
+                          title={isFr ? 'Prochain voyage' : 'Next trip'}
+                          className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#F8F3E9] text-[#B39258]"
+                        >
+                          <Bookmark className="h-3 w-3 stroke-[1.8]" />
+                        </span>
+                      )}
                       {plannedDay && (
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-normal ${
@@ -1056,13 +1079,32 @@ export function ActivitesTab() {
 
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[#FAF8F4] border border-[#ECE7DE] px-2.5 py-0.5 text-[10.5px] font-medium text-[#143B2B]">
-                        <TodoKindIcon
-                          kind={selectedTodo.kind}
-                          className="h-3 w-3 stroke-[1.7]"
-                        />
-                        <span>{getKindLabel(selectedTodo.kind, lang)}</span>
-                      </span>
+                      {canEdit ? (
+                        <button
+                          type="button"
+                          onClick={() => setDrawerKindPickerOpen((v) => !v)}
+                          className="inline-flex items-center gap-1 rounded-full border border-[#ECE7DE] bg-[#FAF8F4] px-2.5 py-0.5 text-[10.5px] font-medium text-[#143B2B] transition hover:border-[#B39258]"
+                        >
+                          <TodoKindIcon
+                            kind={selectedTodo.kind}
+                            className="h-3 w-3 stroke-[1.7]"
+                          />
+                          <span>{getKindLabel(selectedTodo.kind, lang)}</span>
+                          <ChevronDown
+                            className={`h-3 w-3 text-[#B39258] transition-transform ${
+                              drawerKindPickerOpen ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[#ECE7DE] bg-[#FAF8F4] px-2.5 py-0.5 text-[10.5px] font-medium text-[#143B2B]">
+                          <TodoKindIcon
+                            kind={selectedTodo.kind}
+                            className="h-3 w-3 stroke-[1.7]"
+                          />
+                          <span>{getKindLabel(selectedTodo.kind, lang)}</span>
+                        </span>
+                      )}
                       {typeof selectedTodo.estimatedCost === 'number' &&
                         selectedTodo.estimatedCost > 0 && (
                           <span className="rounded-full bg-[#F8F3E9] px-2.5 py-0.5 text-[10.5px] font-medium tabular-nums text-[#8F7038]">
@@ -1080,6 +1122,7 @@ export function ActivitesTab() {
                       onClick={() => {
                         setSelectedTodoId(null);
                         setSchedulingId(null);
+                        setDrawerKindPickerOpen(false);
                       }}
                       aria-label={isFr ? 'Fermer' : 'Close'}
                       className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#ECE7DE] bg-[#FAF8F4] text-[#5F7067] hover:text-[#143B2B] sm:flex"
@@ -1087,6 +1130,35 @@ export function ActivitesTab() {
                       <X className="h-4 w-4 stroke-[1.6]" />
                     </button>
                   </div>
+
+                  {canEdit && drawerKindPickerOpen && (
+                    <div className="mt-2 grid grid-cols-4 gap-1.5">
+                      {TODO_KINDS.map((kind) => {
+                        const active = selectedTodo.kind === kind;
+                        return (
+                          <button
+                            key={kind}
+                            type="button"
+                            onClick={() => {
+                              updateTodoItem(selectedTodo.id, { kind });
+                              setDrawerKindPickerOpen(false);
+                            }}
+                            className={`flex flex-col items-center gap-0.5 rounded-xl border px-1.5 py-1.5 text-[10.5px] font-medium transition ${
+                              active
+                                ? 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
+                                : 'border-[#ECE7DE] bg-[#FAF8F4] text-[#5F7067] hover:border-[#B39258]'
+                            }`}
+                          >
+                            <TodoKindIcon
+                              kind={kind}
+                              className={`h-3.5 w-3.5 stroke-[1.7] ${active ? '!text-[#D7BD8A]' : ''}`}
+                            />
+                            <span className="truncate">{getKindLabel(kind, lang)}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   <div className="mt-2.5 flex items-start justify-between gap-3">
                     <h3

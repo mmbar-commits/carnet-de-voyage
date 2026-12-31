@@ -398,7 +398,7 @@ export function ExpenseModal({
       ? `Montant (${activeCurrencyChip}) *`
       : `Amount (${activeCurrencyChip}) *`;
 
-  const initialAssigned = initialExpense
+  const rawInitialAssigned = initialExpense
     ? resolveExpensePeople(initialExpense)
     : savedPrefs.forAll !== undefined
       ? {
@@ -409,6 +409,16 @@ export function ExpenseModal({
           forAll: defaultForAll ?? false,
           people: defaultForAll ? [] : (defaultPeople ?? []),
         };
+
+  const initialMatchesAllTripMembers =
+    !rawInitialAssigned.forAll &&
+    individualTravelers.length > 0 &&
+    rawInitialAssigned.people.length === individualTravelers.length &&
+    individualTravelers.every((tName) => rawInitialAssigned.people.includes(tName));
+
+  const initialAssigned = initialMatchesAllTripMembers
+    ? { forAll: true, people: [] as string[] }
+    : rawInitialAssigned;
 
   const [dayId, setDayId] = useState(initialExpense?.dayId ?? defaultDayId);
   const [title, setTitle] = useState(initialExpense?.title ?? defaultTitle ?? '');
@@ -694,10 +704,24 @@ export function ExpenseModal({
   }, [viewMode, quizStep, handleKeypadPress, hasValidAmount]);
 
   const togglePersonChip = (name: string) => {
-    setForAll(false);
-    setSelectedPeople((prev) =>
-      prev.includes(name) ? prev.filter((p) => p !== name) : [...prev, name]
-    );
+    const next = forAll
+      ? [name]
+      : selectedPeople.includes(name)
+        ? selectedPeople.filter((p) => p !== name)
+        : [...selectedPeople, name];
+
+    const matchesAllTripMembers =
+      individualTravelers.length > 0 &&
+      next.length === individualTravelers.length &&
+      individualTravelers.every((tName) => next.includes(tName));
+
+    if (matchesAllTripMembers) {
+      setForAll(true);
+      setSelectedPeople([]);
+    } else {
+      setForAll(false);
+      setSelectedPeople(next);
+    }
   };
 
   const paymentOptions = useMemo(() => {
@@ -1399,9 +1423,11 @@ export function ExpenseModal({
                 >
                   <span>
                     {lang === 'fr' ? 'Continuer' : 'Continue'}
-                    {!forAll && selectedPeople.length > 0
-                      ? ` · ${selectedPeople.join(', ')}`
-                      : ''}
+                    {forAll
+                      ? ` · ${lang === 'fr' ? 'Tous les voyageurs' : 'All travellers'}`
+                      : selectedPeople.length > 0
+                        ? ` · ${selectedPeople.join(', ')}`
+                        : ''}
                   </span>
                   <ArrowRight className="h-4 w-4 stroke-[2]" />
                 </button>

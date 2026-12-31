@@ -1,38 +1,116 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
+  Bookmark,
   CalendarPlus,
   Check,
   ChevronDown,
   ChevronUp,
   Compass,
+  Loader2,
   MapPin,
+  Navigation,
   Pencil,
   Plus,
+  ShoppingBag,
+  Ticket,
   Trash2,
+  Users,
   UtensilsCrossed,
 } from 'lucide-react';
 import { BONUS_ACTIVITIES } from '../data/bonusActivities';
 import { formatCurrencyAmount, getCurrencyChipLabel } from '../data/currencies';
-import {
-  getDayLabel,
-  getTagLabel,
-  UI_TEXT,
-} from '../i18n/translations';
+import { getDayLabel, UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
 import type {
-  ActivityTag,
   BonusActivity,
   TripDay,
   TripTodoItem,
+  TripTodoKind,
+  TripTodoStatus,
 } from '../types/trip';
-import { getYoungestTravelerAge } from '../utils/compatibility';
+import {
+  fetchGlobalPlaceSearchSettings,
+  getCachedPlaceSearchProvider,
+  searchPlaces,
+  type PlaceSearchProvider,
+  type PlaceSuggestion,
+} from '../utils/placeSearch';
 import { TimePickerField } from './TimePickerField';
 
-type ScopeFilter = 'todo' | 'planned' | 'bonus' | 'all';
-type TodoKindFilter = 'all' | 'activite' | 'repas';
-const ALL_TAGS: ActivityTag[] = ['gratuit', 'resident_th', 'interieur', 'top_4_ans'];
-const GENERIC_TAGS: ActivityTag[] = ['gratuit', 'interieur', 'top_4_ans'];
+type CategoryFilter = 'all' | TripTodoKind;
+
+const TODO_KINDS: TripTodoKind[] = ['activite', 'repas', 'amis', 'autre'];
+
+function getKindLabel(kind: TripTodoKind, lang: 'fr' | 'en'): string {
+  if (lang === 'fr') {
+    switch (kind) {
+      case 'activite':
+        return 'Activité';
+      case 'repas':
+        return 'Restaurant';
+      case 'amis':
+        return 'Amis';
+      case 'autre':
+        return 'Autre';
+    }
+  }
+  switch (kind) {
+    case 'activite':
+      return 'Activity';
+    case 'repas':
+      return 'Restaurant';
+    case 'amis':
+      return 'Friends';
+    case 'autre':
+      return 'Other';
+  }
+}
+
+function getKindPluralLabel(kind: TripTodoKind, lang: 'fr' | 'en'): string {
+  if (lang === 'fr') {
+    switch (kind) {
+      case 'activite':
+        return 'Activités';
+      case 'repas':
+        return 'Restaurants';
+      case 'amis':
+        return 'Amis';
+      case 'autre':
+        return 'Autres';
+    }
+  }
+  switch (kind) {
+    case 'activite':
+      return 'Activities';
+    case 'repas':
+      return 'Restaurants';
+    case 'amis':
+      return 'Friends';
+    case 'autre':
+      return 'Other';
+  }
+}
+
+function TodoKindIcon({
+  kind,
+  className = 'h-3.5 w-3.5 stroke-[1.6]',
+}: {
+  kind: TripTodoKind;
+  className?: string;
+}) {
+  switch (kind) {
+    case 'repas':
+      return <UtensilsCrossed className={`${className} text-[#B39258]`} />;
+    case 'amis':
+      return <Users className={`${className} text-[#7C2D36]`} />;
+    case 'autre':
+      return <ShoppingBag className={`${className} text-[#5F7067]`} />;
+    case 'activite':
+    default:
+      return <Ticket className={`${className} text-[#143B2B]`} />;
+  }
+}
 
 export function ActivitesTab() {
   const {
@@ -40,872 +118,1015 @@ export function ActivitesTab() {
     state,
     days,
     selectedDayId,
-    assignBonusActivity,
     navigateToDay,
     canEdit,
     addTodoItem,
     updateTodoItem,
     deleteTodoItem,
     scheduleTodoItem,
+    toggleStepDone,
+    assignBonusActivity,
   } = useTrip();
+
   const t = UI_TEXT[lang];
-  const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
+  const isFr = lang === 'fr';
+  const locale = isFr ? 'fr-FR' : 'en-GB';
   const isLondon = Boolean(state.meta.isLondonDefault);
   const todos = state.todos ?? [];
   const tripCurrencyChip = getCurrencyChipLabel(state.currencies.tripCurrency);
 
-  const youngestAge = useMemo(
-    () => getYoungestTravelerAge(state.people, state.travelerAges),
-    [state.people, state.travelerAges]
-  );
+  const [statusTab, setStatusTab] = useState<TripTodoStatus>('todo');
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
 
-  const [scope, setScope] = useState<ScopeFilter>('todo');
-  const [todoKindFilter, setTodoKindFilter] = useState<TodoKindFilter>('all');
-  const [activeTags, setActiveTags] = useState<ActivityTag[]>([]);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [assigningId, setAssigningId] = useState<string | null>(null);
+  // Add / Edit form state
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [formKind, setFormKind] = useState<TripTodoKind>('activite');
+  const [formStatus, setFormStatus] = useState<TripTodoStatus>('todo');
+  const [formTitle, setFormTitle] = useState('');
+  const [formLocation, setFormLocation] = useState('');
+  const [formCostStr, setFormCostStr] = useState('');
+  const [formNote, setFormNote] = useState('');
+
+  // Maps place autocomplete on location input
+  const [locSuggestOpen, setLocSuggestOpen] = useState(false);
+  const [placeSuggestions, setPlaceSuggestions] = useState<PlaceSuggestion[]>([]);
+  const [suggestLoading, setSuggestLoading] = useState(false);
+  const [suggestSource, setSuggestSource] = useState<PlaceSearchProvider>(() =>
+    getCachedPlaceSearchProvider()
+  );
+  const suppressQueryRef = useRef<string | null>(null);
+
+  // Inline scheduler state
+  const [schedulingId, setSchedulingId] = useState<string | null>(null);
+  const [schedulingBonusId, setSchedulingBonusId] = useState<string | null>(null);
   const [targetDayId, setTargetDayId] = useState<string>(selectedDayId);
   const [targetTime, setTargetTime] = useState<string>('14h30');
-  const [justAssigned, setJustAssigned] = useState<Record<string, string>>({});
-
-  // ToDo inline add/edit state
-  const [showTodoForm, setShowTodoForm] = useState(false);
-  const [editingTodoId, setEditingTodoId] = useState<string | null>(null);
-  const [todoKind, setTodoKind] = useState<'activite' | 'repas'>('activite');
-  const [todoTitle, setTodoTitle] = useState('');
-  const [todoLocation, setTodoLocation] = useState('');
-  const [todoCostStr, setTodoCostStr] = useState('');
-  const [todoNote, setTodoNote] = useState('');
-  const [schedulingTodoId, setSchedulingTodoId] = useState<string | null>(null);
-  const [lastScheduledBanner, setLastScheduledBanner] = useState<{
-    title: string;
-    dayId: string;
-  } | null>(null);
+  const [bonusSectionOpen, setBonusSectionOpen] = useState(false);
+  const [banner, setBanner] = useState<{ title: string; dayId?: string } | null>(null);
 
   useEffect(() => {
-    setScope('todo');
-    setActiveTags([]);
-    setAssigningId(null);
-    setSchedulingTodoId(null);
-    setShowTodoForm(false);
-    setEditingTodoId(null);
-    setLastScheduledBanner(null);
-  }, [isLondon]);
+    setTargetDayId(selectedDayId || days[0]?.id || '');
+  }, [selectedDayId, days]);
 
   useEffect(() => {
-    setTargetDayId(selectedDayId);
-  }, [selectedDayId]);
+    if (!showForm) return;
+    let active = true;
+    void fetchGlobalPlaceSearchSettings().then((res) => {
+      if (active) setSuggestSource(res.provider);
+    });
+    return () => {
+      active = false;
+    };
+  }, [showForm]);
+
+  useEffect(() => {
+    const trimmed = formLocation.trim();
+    if (!showForm || !locSuggestOpen || trimmed.length < 3 || suppressQueryRef.current === trimmed) {
+      setPlaceSuggestions([]);
+      setSuggestLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      setSuggestLoading(true);
+      void searchPlaces({
+        query: trimmed,
+        lat: state.meta.lat,
+        lng: state.meta.lng,
+        destination: state.meta.destination,
+        lang,
+        provider: suggestSource,
+        signal: controller.signal,
+      })
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          setPlaceSuggestions(res.results);
+          setSuggestSource(res.usedSource);
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setSuggestLoading(false);
+        });
+    }, 320);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    showForm,
+    locSuggestOpen,
+    formLocation,
+    state.meta.lat,
+    state.meta.lng,
+    state.meta.destination,
+    lang,
+    suggestSource,
+  ]);
 
   const dayMap = useMemo<Record<string, TripDay>>(
     () => Object.fromEntries(days.map((d) => [d.id, d])),
     [days]
   );
 
-  const visibleTags = isLondon ? ALL_TAGS : GENERIC_TAGS;
-
-  const getDynamicTagLabel = (tag: ActivityTag): string => {
-    if (tag === 'top_4_ans') {
-      if (typeof youngestAge === 'number') {
-        return lang === 'fr' ? `Top ${youngestAge} ans` : `Top age ${youngestAge}`;
-      }
-      if (!isLondon) {
-        return lang === 'fr' ? 'Adapté à tous' : 'All ages';
-      }
-    }
-    return getTagLabel(tag, lang);
-  };
-
-  const toggleTag = (tag: ActivityTag) => {
-    setActiveTags((prev) =>
-      prev.includes(tag) ? prev.filter((x) => x !== tag) : [...prev, tag]
-    );
-  };
-
-  const assignedBonusMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const step of state.steps) {
-      if (step.bonusActivityId) {
-        map.set(step.bonusActivityId, step.dayId);
-      }
-    }
-    return map;
-  }, [state.steps]);
-
-  const plannedActivities = useMemo(
-    () => state.steps.filter((s) => s.kind !== 'repas' && s.kind !== 'transport'),
+  const stepById = useMemo(
+    () => new Map(state.steps.map((s) => [s.id, s])),
     [state.steps]
   );
 
+  const getEffectiveStatus = (item: TripTodoItem): TripTodoStatus => {
+    if (item.status === 'next_trip') return 'next_trip';
+    if (item.status === 'done') return 'done';
+    if (item.plannedStepId) {
+      const linked = stepById.get(item.plannedStepId);
+      if (linked?.done) return 'done';
+    }
+    return 'todo';
+  };
+
+  const counts = useMemo(() => {
+    let todo = 0;
+    let done = 0;
+    let nextTrip = 0;
+    for (const item of todos) {
+      const st = getEffectiveStatus(item);
+      if (st === 'done') done += 1;
+      else if (st === 'next_trip') nextTrip += 1;
+      else todo += 1;
+    }
+    return { todo, done, next_trip: nextTrip };
+  }, [todos, stepById]);
+
   const filteredTodos = useMemo(() => {
-    if (scope !== 'todo') return [];
-    if (todoKindFilter === 'all') return todos;
-    return todos.filter((item) => item.kind === todoKindFilter);
-  }, [scope, todos, todoKindFilter]);
-
-  const filteredPlanned = useMemo(() => {
-    if (scope === 'todo' || (isLondon && scope === 'bonus')) return [];
-    return plannedActivities.filter((step) => {
-      if (activeTags.length === 0) return true;
-      const stepTags = step.tags ?? [];
-      return activeTags.every((tag) => {
-        if (tag === 'gratuit') {
-          return stepTags.includes('gratuit') || step.costGbp === 0;
-        }
-        return stepTags.includes(tag);
-      });
+    return todos.filter((item) => {
+      if (getEffectiveStatus(item) !== statusTab) return false;
+      if (categoryFilter !== 'all' && item.kind !== categoryFilter) return false;
+      return true;
     });
-  }, [isLondon, scope, plannedActivities, activeTags]);
+  }, [todos, statusTab, categoryFilter, stepById]);
 
-  const filteredBonus = useMemo(() => {
-    if (!isLondon || scope === 'todo' || scope === 'planned') return [];
-    return BONUS_ACTIVITIES.filter((act) => {
-      if (activeTags.length === 0) return true;
-      return activeTags.every((tag) => act.tags.includes(tag));
-    });
-  }, [isLondon, scope, activeTags]);
+  // Integrated London bonus ideas (only those not already in todos or scheduled steps)
+  const remainingBonusIdeas = useMemo<BonusActivity[]>(() => {
+    if (!isLondon) return [];
+    const usedBonusIds = new Set<string>();
+    for (const s of state.steps) {
+      if (s.bonusActivityId) usedBonusIds.add(s.bonusActivityId);
+    }
+    for (const td of todos) {
+      if (td.bonusActivityId) usedBonusIds.add(td.bonusActivityId);
+    }
+    return BONUS_ACTIVITIES.filter((b) => !usedBonusIds.has(b.id));
+  }, [isLondon, state.steps, todos]);
 
-  const openAssignPicker = (activity: BonusActivity) => {
-    setAssigningId(activity.id);
-    setTargetDayId(selectedDayId);
-    setTargetTime(activity.suggestedTime);
+  const openAddForm = () => {
+    setEditingId(null);
+    setFormKind(categoryFilter === 'all' ? 'activite' : categoryFilter);
+    setFormStatus(statusTab);
+    setFormTitle('');
+    setFormLocation('');
+    setFormCostStr('');
+    setFormNote('');
+    setLocSuggestOpen(false);
+    setPlaceSuggestions([]);
+    setShowForm(true);
   };
 
-  const confirmAssign = (activity: BonusActivity) => {
-    assignBonusActivity(activity, targetDayId, targetTime);
-    setAssigningId(null);
-    setJustAssigned((prev) => ({ ...prev, [activity.id]: targetDayId }));
-  };
-
-  const openAddTodoForm = (defaultKind: 'activite' | 'repas' = 'activite') => {
-    setEditingTodoId(null);
-    setTodoKind(defaultKind);
-    setTodoTitle('');
-    setTodoLocation('');
-    setTodoCostStr('');
-    setTodoNote('');
-    setShowTodoForm(true);
-  };
-
-  const openEditTodoForm = (item: TripTodoItem) => {
-    setEditingTodoId(item.id);
-    setTodoKind(item.kind);
-    setTodoTitle(item.title);
-    setTodoLocation(item.location ?? '');
-    setTodoCostStr(
+  const openEditForm = (item: TripTodoItem) => {
+    setEditingId(item.id);
+    setFormKind(item.kind);
+    setFormStatus(getEffectiveStatus(item));
+    setFormTitle(item.title);
+    setFormLocation(item.location ?? '');
+    setFormCostStr(
       typeof item.estimatedCost === 'number' ? String(item.estimatedCost) : ''
     );
-    setTodoNote(item.note ?? '');
-    setShowTodoForm(true);
+    setFormNote(item.note ?? '');
+    setLocSuggestOpen(false);
+    setPlaceSuggestions([]);
+    setShowForm(true);
   };
 
-  const handleTodoSubmit = (e: FormEvent) => {
+  const handleSaveForm = (e: FormEvent) => {
     e.preventDefault();
-    if (!todoTitle.trim()) return;
+    const trimmed = formTitle.trim();
+    if (!trimmed) return;
     const parsedCost =
-      todoCostStr.trim() === ''
-        ? undefined
-        : Number(todoCostStr.replace(',', '.'));
-    const cleanCost =
+      formCostStr.trim() !== '' ? Number(formCostStr.replace(',', '.')) : undefined;
+    const validCost =
       typeof parsedCost === 'number' && !Number.isNaN(parsedCost) && parsedCost >= 0
         ? parsedCost
         : undefined;
 
-    if (editingTodoId) {
-      updateTodoItem(editingTodoId, {
-        kind: todoKind,
-        title: todoTitle,
-        location: todoLocation,
-        note: todoNote,
-        estimatedCost: cleanCost,
+    if (editingId) {
+      updateTodoItem(editingId, {
+        kind: formKind,
+        status: formStatus,
+        title: trimmed,
+        location: formLocation.trim() || undefined,
+        note: formNote.trim() || undefined,
+        estimatedCost: validCost,
       });
     } else {
       addTodoItem({
-        kind: todoKind,
-        title: todoTitle,
-        location: todoLocation,
-        note: todoNote,
-        estimatedCost: cleanCost,
+        kind: formKind,
+        status: formStatus,
+        title: trimmed,
+        location: formLocation.trim() || undefined,
+        note: formNote.trim() || undefined,
+        estimatedCost: validCost,
       });
     }
-    setShowTodoForm(false);
-    setEditingTodoId(null);
+    setStatusTab(formStatus);
+    setShowForm(false);
+    setEditingId(null);
   };
 
-  const openScheduleTodoPicker = (item: TripTodoItem) => {
-    setSchedulingTodoId(item.id);
-    setTargetDayId(selectedDayId || days[0]?.id || '');
-    setTargetTime(item.kind === 'repas' ? '12h30' : '14h30');
+  const handleToggleDone = (item: TripTodoItem) => {
+    const currentlyDone = getEffectiveStatus(item) === 'done';
+    const nextStatus: TripTodoStatus = currentlyDone ? 'todo' : 'done';
+    updateTodoItem(item.id, { status: nextStatus });
+    if (item.plannedStepId) {
+      const linked = stepById.get(item.plannedStepId);
+      if (linked && linked.done !== (nextStatus === 'done')) {
+        toggleStepDone(linked.id);
+      }
+    }
   };
 
-  const confirmScheduleTodo = (item: TripTodoItem) => {
-    const dayId = targetDayId || days[0]?.id || '';
-    if (!dayId) return;
-    scheduleTodoItem(item.id, dayId, targetTime);
-    setSchedulingTodoId(null);
-    setLastScheduledBanner({ title: item.title, dayId });
+  const handleToggleNextTrip = (item: TripTodoItem) => {
+    const isNextTrip = item.status === 'next_trip';
+    updateTodoItem(item.id, {
+      status: isNextTrip ? 'todo' : 'next_trip',
+    });
+  };
+
+  const handleConfirmSchedule = (item: TripTodoItem) => {
+    const chosenDay = targetDayId || days[0]?.id;
+    if (!chosenDay) return;
+    scheduleTodoItem(item.id, chosenDay, targetTime);
+    setSchedulingId(null);
+    setBanner({ title: item.title, dayId: chosenDay });
+    window.setTimeout(() => setBanner(null), 5000);
+  };
+
+  const handleImportBonus = (
+    bonus: BonusActivity,
+    targetStatus: TripTodoStatus
+  ) => {
+    addTodoItem({
+      kind: 'activite',
+      status: targetStatus,
+      title: bonus.title,
+      location: bonus.neighborhood,
+      note: bonus.description,
+      estimatedCost: bonus.costGbp > 0 ? bonus.costGbp : undefined,
+      bonusActivityId: bonus.id,
+    });
+    setStatusTab(targetStatus);
+  };
+
+  const handleScheduleBonus = (bonus: BonusActivity) => {
+    const chosenDay = targetDayId || days[0]?.id;
+    if (!chosenDay) return;
+    assignBonusActivity(bonus, chosenDay, targetTime);
+    setSchedulingBonusId(null);
+    setBanner({ title: bonus.title, dayId: chosenDay });
+    window.setTimeout(() => setBanner(null), 5000);
+  };
+
+  const buildMapsUrl = (title: string, location?: string) => {
+    const q = location
+      ? `${location}${
+          state.meta.destination &&
+          !location.toLowerCase().includes(state.meta.destination.toLowerCase())
+            ? `, ${state.meta.destination}`
+            : ''
+        }`
+      : `${title}, ${state.meta.destination}`;
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
   };
 
   return (
-    <section id="tab-panel-activites" className="space-y-5">
-      <div className="pt-2">
-        <span className="text-[11px] font-normal uppercase tracking-[0.16em] text-[#B39258]">
-          {isLondon
-            ? t.activities.eyebrow
-            : `${state.meta.destination} · ${todos.length} ToDo · ${plannedActivities.length} ${t.activities.planned.toLowerCase()}`}
-        </span>
-        <h2 className="font-editorial mt-1 text-[30px] font-normal leading-tight text-[#143B2B]">
-          {isLondon ? t.activities.title : t.nav.activites}
-        </h2>
-      </div>
+    <section aria-label="ToDo" className="mx-auto max-w-md space-y-4 px-4 pt-3 pb-24">
+      {/* Header */}
+      <div className="flex items-end justify-between gap-3">
+        <div>
+          <p className="text-[10.5px] font-medium uppercase tracking-[0.18em] text-[#B39258]">
+            {isFr ? 'Envies, adresses & proches' : 'Wishlist, places & friends'}
+          </p>
+          <h2 className="font-editorial mt-0.5 text-[32px] font-normal leading-none text-[#143B2B]">
+            ToDo
+          </h2>
+        </div>
 
-      <div
-        className={`grid gap-1 rounded-2xl border border-[#ECE7DE] bg-white p-1 ${
-          isLondon ? 'grid-cols-3' : 'grid-cols-2'
-        }`}
-      >
-        {(isLondon
-          ? ([
-              ['todo', `ToDo (${todos.length})`],
-              ['bonus', `${t.activities.bonus} (${BONUS_ACTIVITIES.length})`],
-              ['planned', `${t.activities.planned} (${plannedActivities.length})`],
-            ] as const)
-          : ([
-              ['todo', `ToDo (${todos.length})`],
-              ['planned', `${t.activities.planned} (${plannedActivities.length})`],
-            ] as const)
-        ).map(([val, label]) => (
+        {canEdit && (
           <button
-            key={val}
-            id={`activities-scope-${val}`}
             type="button"
-            onClick={() => setScope(val)}
-            className={`rounded-xl py-2 text-[12px] transition ${
-              scope === val
-                ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
-                : 'font-light text-[#5F7067] hover:text-[#143B2B]'
-            }`}
+            id="todo-add-btn"
+            onClick={() => (showForm ? setShowForm(false) : openAddForm())}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#143B2B] px-3.5 py-2 text-[12px] font-medium text-[#FAF8F4] shadow-xs transition hover:bg-[#1E543E] active:scale-[0.98]"
           >
-            {label}
+            <Plus className="h-3.5 w-3.5 stroke-[2] text-[#D7BD8A]" />
+            <span>{isFr ? 'Ajouter' : 'Add'}</span>
           </button>
-        ))}
+        )}
       </div>
 
-      {/* ================================================= */}
-      {/* SECTION TODO : IDÉES D'ACTIVITÉS & RESTAURANTS     */}
-      {/* ================================================= */}
-      {scope === 'todo' && (
-        <div className="space-y-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
-              {(
-                [
-                  ['all', lang === 'fr' ? 'Tout' : 'All'],
-                  ['activite', lang === 'fr' ? 'Activités' : 'Activities'],
-                  ['repas', lang === 'fr' ? 'Restaurants' : 'Restaurants'],
-                ] as const
-              ).map(([val, label]) => (
+      {/* Confirmation banner after scheduling */}
+      {banner && (
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#C6DFD2] bg-[#EDF5F0] px-3.5 py-2.5 text-[12px] text-[#143B2B]">
+          <span className="truncate font-light">
+            {isFr ? `« ${banner.title} » ajouté au Planning.` : `"${banner.title}" added to Plan.`}
+          </span>
+          {banner.dayId && (
+            <button
+              type="button"
+              onClick={() => navigateToDay(banner.dayId!)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#143B2B] px-2.5 py-1 text-[11px] font-medium text-[#FAF8F4]"
+            >
+              <span>{isFr ? 'Voir' : 'View'}</span>
+              <ArrowRight className="h-3 w-3" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* 3 Status Tabs */}
+      <div className="grid grid-cols-3 gap-1 rounded-2xl border border-[#ECE7DE] bg-white p-1">
+        {(
+          [
+            { id: 'todo', label: isFr ? 'À faire' : 'To do', count: counts.todo },
+            { id: 'done', label: isFr ? 'Fait' : 'Done', count: counts.done },
+            {
+              id: 'next_trip',
+              label: isFr ? 'Prochain voyage' : 'Next trip',
+              count: counts.next_trip,
+            },
+          ] as const
+        ).map((tab) => {
+          const active = statusTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              id={`todo-status-tab-${tab.id}`}
+              type="button"
+              onClick={() => setStatusTab(tab.id)}
+              className={`flex items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11.5px] font-medium transition ${
+                active
+                  ? tab.id === 'next_trip'
+                    ? 'bg-[#B39258] text-white'
+                    : 'bg-[#143B2B] text-[#FAF8F4]'
+                  : 'text-[#5F7067] hover:text-[#143B2B]'
+              }`}
+            >
+              <span className="truncate">{tab.label}</span>
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[9.5px] tabular-nums ${
+                  active
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[#FAF8F4] text-[#8F7038]'
+                }`}
+              >
+                {tab.count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Category Filter Pills */}
+      <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <button
+          type="button"
+          onClick={() => setCategoryFilter('all')}
+          className={`shrink-0 rounded-full px-3 py-1.5 text-[11.5px] font-medium transition ${
+            categoryFilter === 'all'
+              ? 'bg-[#143B2B] text-[#FAF8F4]'
+              : 'border border-[#ECE7DE] bg-white text-[#5F7067] hover:border-[#B39258]'
+          }`}
+        >
+          {isFr ? 'Tout' : 'All'}
+        </button>
+        {TODO_KINDS.map((kind) => {
+          const active = categoryFilter === kind;
+          return (
+            <button
+              key={kind}
+              type="button"
+              onClick={() => setCategoryFilter(active ? 'all' : kind)}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[11.5px] font-medium transition ${
+                active
+                  ? 'bg-[#143B2B] text-[#FAF8F4]'
+                  : 'border border-[#ECE7DE] bg-white text-[#143B2B] hover:border-[#B39258]'
+              }`}
+            >
+              <TodoKindIcon
+                kind={kind}
+                className={`h-3 w-3 stroke-[1.7] ${active ? '!text-[#D7BD8A]' : ''}`}
+              />
+              <span>{getKindPluralLabel(kind, lang)}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Add / Edit Inline Form */}
+      {canEdit && showForm && (
+        <form
+          id="todo-form"
+          onSubmit={handleSaveForm}
+          className="ivy-card space-y-3 rounded-2xl p-4"
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="font-editorial text-[20px] font-normal text-[#143B2B]">
+              {editingId
+                ? isFr
+                  ? 'Modifier l’envie'
+                  : 'Edit item'
+                : isFr
+                  ? 'Nouvelle envie ToDo'
+                  : 'New ToDo item'}
+            </h3>
+            <button
+              type="button"
+              onClick={() => {
+                setShowForm(false);
+                setEditingId(null);
+              }}
+              className="text-[11.5px] font-light text-[#5F7067] hover:text-[#143B2B]"
+            >
+              {t.cancel}
+            </button>
+          </div>
+
+          {/* Kind selector */}
+          <div className="grid grid-cols-4 gap-1.5">
+            {TODO_KINDS.map((kind) => {
+              const active = formKind === kind;
+              return (
                 <button
-                  key={val}
+                  key={kind}
                   type="button"
-                  onClick={() => setTodoKindFilter(val)}
-                  className={`shrink-0 rounded-full border px-3 py-1.5 text-[11.5px] transition ${
-                    todoKindFilter === val
-                      ? 'border-[#143B2B] bg-[#143B2B] font-medium text-[#FAF8F4]'
-                      : 'border-[#ECE7DE] bg-white font-light text-[#143B2B]'
+                  onClick={() => setFormKind(kind)}
+                  className={`flex flex-col items-center gap-1 rounded-xl border px-1.5 py-2 text-[11px] font-medium transition ${
+                    active
+                      ? 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
+                      : 'border-[#ECE7DE] bg-[#FAF8F4] text-[#5F7067] hover:border-[#B39258]'
                   }`}
                 >
-                  {label}
+                  <TodoKindIcon
+                    kind={kind}
+                    className={`h-3.5 w-3.5 stroke-[1.7] ${active ? '!text-[#D7BD8A]' : ''}`}
+                  />
+                  <span className="truncate">{getKindLabel(kind, lang)}</span>
                 </button>
-              ))}
-            </div>
+              );
+            })}
+          </div>
 
-            {canEdit && !showTodoForm && (
-              <button
-                type="button"
-                id="add-todo-open-btn"
-                onClick={() =>
-                  openAddTodoForm(todoKindFilter === 'repas' ? 'repas' : 'activite')
-                }
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#143B2B] px-3 py-2 text-[12px] font-normal text-[#FAF8F4]"
-              >
-                <Plus className="h-3.5 w-3.5 stroke-[1.8] text-[#D7BD8A]" />
-                <span>{lang === 'fr' ? 'Ajouter' : 'Add'}</span>
-              </button>
+          {/* Title */}
+          <div>
+            <label className="mb-1 block text-[10.5px] font-medium uppercase tracking-wider text-[#5F7067]">
+              {isFr ? 'Titre *' : 'Title *'}
+            </label>
+            <input
+              id="todo-title-input"
+              type="text"
+              required
+              value={formTitle}
+              onChange={(e) => setFormTitle(e.target.value)}
+              placeholder={
+                formKind === 'amis'
+                  ? isFr
+                    ? 'Ex. Voir Sarah & Tom'
+                    : 'e.g. Meet Sarah & Tom'
+                  : formKind === 'repas'
+                    ? isFr
+                      ? 'Ex. Dishoom Shoreditch'
+                      : 'e.g. Dishoom Shoreditch'
+                    : isFr
+                      ? 'Ex. Tate Modern, Sky Garden…'
+                      : 'e.g. Tate Modern, Sky Garden…'
+              }
+              className="w-full rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2 text-[13px] text-[#143B2B] focus:border-[#143B2B] focus:bg-white focus:outline-none"
+            />
+          </div>
+
+          {/* Location with Maps Autocomplete */}
+          <div className="relative">
+            <div className="mb-1 flex items-center justify-between">
+              <label className="block text-[10.5px] font-medium uppercase tracking-wider text-[#5F7067]">
+                {isFr ? 'Lieu / quartier (optionnel)' : 'Location / area (optional)'}
+              </label>
+              {locSuggestOpen && suggestLoading && (
+                <Loader2 className="h-3 w-3 animate-spin text-[#B39258]" />
+              )}
+            </div>
+            <input
+              id="todo-location-input"
+              type="text"
+              autoComplete="off"
+              value={formLocation}
+              onFocus={() => setLocSuggestOpen(true)}
+              onBlur={() => window.setTimeout(() => setLocSuggestOpen(false), 160)}
+              onChange={(e) => {
+                suppressQueryRef.current = null;
+                setFormLocation(e.target.value);
+                setLocSuggestOpen(true);
+              }}
+              placeholder={state.meta.destination}
+              className="w-full rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2 text-[13px] text-[#143B2B] focus:border-[#143B2B] focus:bg-white focus:outline-none"
+            />
+            {locSuggestOpen && placeSuggestions.length > 0 && (
+              <div className="mt-1.5 overflow-hidden rounded-xl border border-[#DFD8C9] bg-white shadow-md">
+                <ul className="max-h-40 divide-y divide-[#F2EDE4] overflow-y-auto">
+                  {placeSuggestions.map((place) => (
+                    <li key={place.id}>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          const label = place.address || place.name;
+                          suppressQueryRef.current = label;
+                          setFormLocation(label);
+                          if (!formTitle.trim()) setFormTitle(place.name);
+                          setLocSuggestOpen(false);
+                          setPlaceSuggestions([]);
+                        }}
+                        className="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-[#FAF8F4]"
+                      >
+                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B39258]" />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[12px] font-medium text-[#143B2B]">
+                            {place.name}
+                          </p>
+                          {place.subtitle && (
+                            <p className="truncate text-[10.5px] font-light text-[#5F7067]">
+                              {place.subtitle}
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
           </div>
 
-          {lastScheduledBanner && (
-            <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#143B2B]/20 bg-[#EEF5F1] px-3.5 py-2.5 text-[12px] text-[#143B2B]">
-              <span className="inline-flex min-w-0 items-center gap-1.5">
-                <Check className="h-3.5 w-3.5 shrink-0 stroke-[2] text-[#2F6B4F]" />
-                <span className="truncate">
-                  {lang === 'fr'
-                    ? `« ${lastScheduledBanner.title} » programmé !`
-                    : `"${lastScheduledBanner.title}" scheduled!`}
-                </span>
-              </span>
-              <button
-                type="button"
-                onClick={() => navigateToDay(lastScheduledBanner.dayId, 'planning')}
-                className="inline-flex shrink-0 items-center gap-1 font-medium text-[#143B2B] underline decoration-[#B39258] underline-offset-2"
-              >
-                <span>Planning</span>
-                <ArrowRight className="h-3 w-3" />
-              </button>
+          {/* Note + Cost */}
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-[10.5px] font-medium uppercase tracking-wider text-[#5F7067]">
+                {isFr ? 'Notes (optionnel)' : 'Notes (optional)'}
+              </label>
+              <textarea
+                id="todo-note-input"
+                rows={2}
+                value={formNote}
+                onChange={(e) => setFormNote(e.target.value)}
+                placeholder={
+                  isFr
+                    ? 'Ex. Fermé le lundi, recommandé par…, à faire au printemps…'
+                    : 'e.g. Closed Mondays, recommended by…, save for spring…'
+                }
+                className="w-full resize-none rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2 text-[12.5px] font-light text-[#143B2B] focus:border-[#143B2B] focus:bg-white focus:outline-none"
+              />
             </div>
-          )}
 
-          {canEdit && showTodoForm && (
-            <form
-              onSubmit={handleTodoSubmit}
-              className="ivy-card space-y-3 rounded-2xl p-4"
-            >
-              <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] p-1">
-                <button
-                  type="button"
-                  onClick={() => setTodoKind('activite')}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[12px] transition ${
-                    todoKind === 'activite'
-                      ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
-                      : 'font-light text-[#5F7067]'
-                  }`}
-                >
-                  <Compass className="h-3.5 w-3.5 stroke-[1.6]" />
-                  <span>{lang === 'fr' ? 'Activité' : 'Activity'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTodoKind('repas')}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[12px] transition ${
-                    todoKind === 'repas'
-                      ? 'bg-[#EFE1C6] font-medium text-[#5C3F17]'
-                      : 'font-light text-[#5F7067]'
-                  }`}
-                >
-                  <UtensilsCrossed className="h-3.5 w-3.5 stroke-[1.6]" />
-                  <span>{lang === 'fr' ? 'Restaurant' : 'Restaurant'}</span>
-                </button>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-[10.5px] font-normal uppercase tracking-wider text-[#5F7067]">
-                  {lang === 'fr' ? 'Nom *' : 'Name *'}
-                </label>
-                <input
-                  id="todo-title-input"
-                  type="text"
-                  required
-                  value={todoTitle}
-                  onChange={(e) => setTodoTitle(e.target.value)}
-                  placeholder={
-                    todoKind === 'repas'
-                      ? lang === 'fr'
-                        ? 'Ex. Dishoom Covent Garden, Borough Market...'
-                        : 'e.g. Dishoom Covent Garden...'
-                      : lang === 'fr'
-                        ? 'Ex. Sky Garden, Croisière Tamise...'
-                        : 'e.g. Sky Garden, Thames Cruise...'
-                  }
-                  className="w-full rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2 text-[13px] font-normal text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
-                <div className="col-span-2">
-                  <label className="mb-1 block text-[10.5px] font-normal uppercase tracking-wider text-[#5F7067]">
-                    {lang === 'fr' ? 'Quartier / Lieu' : 'Area / Location'}
-                  </label>
-                  <input
-                    type="text"
-                    value={todoLocation}
-                    onChange={(e) => setTodoLocation(e.target.value)}
-                    placeholder={state.meta.destination}
-                    className="w-full rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2 text-[12.5px] font-normal text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[10.5px] font-normal uppercase tracking-wider text-[#5F7067]">
-                    {lang === 'fr' ? `Coût (${tripCurrencyChip})` : `Cost (${tripCurrencyChip})`}
-                  </label>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="any"
-                    value={todoCostStr}
-                    onChange={(e) => setTodoCostStr(e.target.value)}
-                    placeholder="0"
-                    className="w-full rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-2.5 py-2 text-[12.5px] font-normal tabular-nums text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-[10.5px] font-normal uppercase tracking-wider text-[#5F7067]">
-                  {lang === 'fr' ? 'Note / astuce (optionnel)' : 'Note / tip (optional)'}
-                </label>
-                <textarea
-                  rows={2}
-                  value={todoNote}
-                  onChange={(e) => setTodoNote(e.target.value)}
-                  placeholder={
-                    lang === 'fr'
-                      ? 'Ex. Recommandé par un ami, penser à réserver...'
-                      : 'e.g. Recommended by a friend, book ahead...'
-                  }
-                  className="w-full rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2 text-[12.5px] font-light text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowTodoForm(false);
-                    setEditingTodoId(null);
-                  }}
-                  className="rounded-xl border border-[#ECE7DE] bg-white px-3.5 py-2 text-[12px] font-light text-[#5F7067]"
-                >
-                  {t.cancel}
-                </button>
-                <button
-                  id="todo-save-btn"
-                  type="submit"
-                  className="rounded-xl bg-[#143B2B] px-4 py-2 text-[12px] font-normal text-[#FAF8F4]"
-                >
-                  {t.save}
-                </button>
-              </div>
-            </form>
-          )}
-
-          {filteredTodos.length > 0 ? (
-            <div className="space-y-3">
-              {filteredTodos.map((item) => {
-                const isScheduling = schedulingTodoId === item.id;
-                const isMeal = item.kind === 'repas';
-                return (
-                  <article
-                    key={item.id}
-                    id={`todo-card-${item.id}`}
-                    className={`rounded-2xl border p-4 shadow-[0_2px_10px_rgba(20,59,43,0.03)] ${
-                      isMeal
-                        ? 'border-[#E8DEC9] bg-[#FDFBF6]'
-                        : 'border-[#ECE7DE] bg-white'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ${
-                              isMeal
-                                ? 'bg-[#EFE1C6] text-[#5C3F17]'
-                                : 'bg-[#EEF5F1] text-[#143B2B]'
-                            }`}
-                          >
-                            {isMeal ? (
-                              <UtensilsCrossed className="h-3 w-3 stroke-[1.6]" />
-                            ) : (
-                              <Compass className="h-3 w-3 stroke-[1.6]" />
-                            )}
-                            <span>
-                              {isMeal
-                                ? lang === 'fr'
-                                  ? 'Restaurant'
-                                  : 'Restaurant'
-                                : lang === 'fr'
-                                  ? 'Activité'
-                                  : 'Activity'}
-                            </span>
-                          </span>
-                          {typeof item.estimatedCost === 'number' && item.estimatedCost > 0 && (
-                            <span className="font-normal tabular-nums text-[#8F7038]">
-                              ·{' '}
-                              {formatCurrencyAmount(
-                                item.estimatedCost,
-                                state.currencies.tripCurrency,
-                                locale
-                              )}
-                            </span>
-                          )}
-                        </div>
-
-                        <h4 className="font-editorial mt-1.5 text-[21px] font-medium leading-snug text-[#143B2B]">
-                          {item.title}
-                        </h4>
-
-                        {item.location && (
-                          <p className="mt-1 flex items-center gap-1.5 text-[12px] font-light text-[#5F7067]">
-                            <MapPin className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[#B39258]" />
-                            <span className="truncate">{item.location}</span>
-                          </p>
-                        )}
-
-                        {item.note && (
-                          <p className="mt-1.5 text-[12.5px] font-light leading-relaxed text-[#5F7067]">
-                            {item.note}
-                          </p>
-                        )}
-                      </div>
-
-                      {canEdit && !isScheduling && (
-                        <div className="flex shrink-0 items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => openEditTodoForm(item)}
-                            aria-label={t.edit}
-                            className="rounded-lg p-1.5 text-[#5F7067] hover:bg-[#FAF8F4] hover:text-[#143B2B]"
-                          >
-                            <Pencil className="h-3.5 w-3.5 stroke-[1.5]" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => deleteTodoItem(item.id)}
-                            aria-label={t.delete}
-                            className="rounded-lg p-1.5 text-[#5F7067] hover:bg-[#FDF3F4] hover:text-[#7C2D36]"
-                          >
-                            <Trash2 className="h-3.5 w-3.5 stroke-[1.5]" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {canEdit && (
-                      <div className="mt-3 border-t border-[#F2EDE4] pt-3">
-                        {isScheduling ? (
-                          <div className="space-y-2.5 rounded-xl bg-[#FAF8F4] p-3">
-                            <p className="text-[11px] font-medium uppercase tracking-wider text-[#8F7038]">
-                              {lang === 'fr'
-                                ? 'Choisir le jour et l’horaire'
-                                : 'Choose day & time'}
-                            </p>
-                            <div className="grid grid-cols-3 gap-2">
-                              <select
-                                value={targetDayId}
-                                onChange={(e) => setTargetDayId(e.target.value)}
-                                className="col-span-2 rounded-lg border border-[#ECE7DE] bg-white px-2.5 py-2 text-[12px] font-normal text-[#143B2B]"
-                              >
-                                {days.map((d) => {
-                                  const dl = getDayLabel(d, lang);
-                                  return (
-                                    <option key={d.id} value={d.id}>
-                                      {lang === 'fr' ? 'J' : 'D'}
-                                      {d.dayNumber} · {dl.dateShort}
-                                    </option>
-                                  );
-                                })}
-                              </select>
-                              <TimePickerField
-                                value={targetTime}
-                                onChange={setTargetTime}
-                                placeholder="14h30"
-                                label={lang === 'fr' ? 'Horaire' : 'Time'}
-                                separator="h"
-                                minuteStep={5}
-                                lang={lang}
-                                className="rounded-lg border-[#ECE7DE] px-2.5 py-2 text-[12px] font-normal"
-                              />
-                            </div>
-                            <div className="flex justify-end gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setSchedulingTodoId(null)}
-                                className="rounded-lg border border-[#ECE7DE] bg-white px-3 py-1.5 text-[12px] font-light text-[#5F7067]"
-                              >
-                                {t.cancel}
-                              </button>
-                              <button
-                                type="button"
-                                id={`confirm-schedule-todo-${item.id}`}
-                                onClick={() => confirmScheduleTodo(item)}
-                                className="rounded-lg bg-[#143B2B] px-3.5 py-1.5 text-[12px] font-medium text-[#FAF8F4]"
-                              >
-                                {lang === 'fr' ? 'Programmer' : 'Schedule'}
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="flex justify-end">
-                            <button
-                              type="button"
-                              id={`schedule-todo-btn-${item.id}`}
-                              onClick={() => openScheduleTodoPicker(item)}
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-[#143B2B] px-3.5 py-1.5 text-[12px] font-normal text-[#FAF8F4]"
-                            >
-                              <CalendarPlus className="h-3.5 w-3.5 stroke-[1.6] text-[#D7BD8A]" />
-                              <span>{lang === 'fr' ? 'Programmer' : 'Schedule'}</span>
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </article>
-                );
-              })}
+            <div>
+              <label className="mb-1 block text-[10.5px] font-medium uppercase tracking-wider text-[#5F7067]">
+                {isFr ? `Budget (${tripCurrencyChip})` : `Est. (${tripCurrencyChip})`}
+              </label>
+              <input
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="0.5"
+                value={formCostStr}
+                onChange={(e) => setFormCostStr(e.target.value)}
+                placeholder="0"
+                className="w-full rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2 text-[13px] tabular-nums text-[#143B2B] focus:border-[#143B2B] focus:bg-white focus:outline-none"
+              />
             </div>
-          ) : (
-            !showTodoForm && (
-              <div className="ivy-card rounded-2xl p-6 text-center">
-                <p className="font-editorial text-[20px] font-normal text-[#143B2B]">
-                  {lang === 'fr'
-                    ? 'Aucune idée en attente'
-                    : 'No unscheduled ideas yet'}
-                </p>
-                <p className="mt-1.5 text-[12.5px] font-light text-[#5F7067]">
-                  {lang === 'fr'
-                    ? 'Notez ici les activités et restaurants auxquels vous pensez, puis programmez-les en 1 clic dès que vous êtes décidés.'
-                    : 'Jot down activities and restaurants you are considering, then schedule them into the itinerary in 1 tap.'}
-                </p>
-                {canEdit && (
-                  <button
-                    type="button"
-                    onClick={() => openAddTodoForm('activite')}
-                    className="mt-3.5 inline-flex items-center gap-1.5 rounded-xl bg-[#143B2B] px-4 py-2 text-[12px] font-normal text-[#FAF8F4]"
-                  >
-                    <Plus className="h-3.5 w-3.5 stroke-[1.7] text-[#D7BD8A]" />
-                    <span>
-                      {lang === 'fr' ? 'Ajouter une première idée' : 'Add your first idea'}
-                    </span>
-                  </button>
-                )}
-              </div>
-            )
-          )}
-        </div>
-      )}
+          </div>
 
-      {scope !== 'todo' && (
-        <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5">
-          {visibleTags.map((tag) => {
-            const active = activeTags.includes(tag);
-            return (
+          {/* Status selector */}
+          <div className="grid grid-cols-3 gap-1.5">
+            {(
+              [
+                ['todo', isFr ? 'À faire' : 'To do'],
+                ['done', isFr ? 'Fait' : 'Done'],
+                ['next_trip', isFr ? 'Prochain voyage' : 'Next trip'],
+              ] as const
+            ).map(([st, label]) => (
               <button
-                key={tag}
-                id={`activities-tag-${tag}`}
+                key={st}
                 type="button"
-                onClick={() => toggleTag(tag)}
-                className={`shrink-0 rounded-full border px-3.5 py-1.5 text-[12px] transition ${
-                  active
-                    ? 'border-[#143B2B] bg-[#143B2B] font-medium text-[#FAF8F4]'
-                    : 'border-[#ECE7DE] bg-white font-light text-[#143B2B]'
+                onClick={() => setFormStatus(st)}
+                className={`rounded-xl border py-1.5 text-[11px] font-medium transition ${
+                  formStatus === st
+                    ? st === 'next_trip'
+                      ? 'border-[#B39258] bg-[#B39258] text-white'
+                      : 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
+                    : 'border-[#ECE7DE] bg-[#FAF8F4] text-[#5F7067]'
                 }`}
               >
-                {getDynamicTagLabel(tag)}
+                {label}
               </button>
-            );
-          })}
-        </div>
+            ))}
+          </div>
+
+          <button
+            type="submit"
+            id="todo-save-btn"
+            className="w-full rounded-xl bg-[#143B2B] py-2.5 text-[13px] font-medium text-[#FAF8F4] transition hover:bg-[#1E543E]"
+          >
+            {editingId ? t.save : isFr ? 'Ajouter à ToDo' : 'Add to ToDo'}
+          </button>
+        </form>
       )}
 
-      {filteredBonus.length > 0 && (
-        <div className="space-y-3.5">
-          {scope === 'all' && (
-            <h3 className="font-editorial text-[22px] font-normal text-[#143B2B]">
-              {t.activities.bonusHeading}
-            </h3>
-          )}
-
-          {filteredBonus.map((act) => {
-            const assignedDayId = assignedBonusMap.get(act.id) || justAssigned[act.id];
-            const assignedDay = assignedDayId ? dayMap[assignedDayId] : undefined;
-            const isPicking = assigningId === act.id;
-            const isExpanded = expandedId === act.id;
+      {/* ToDo List */}
+      {filteredTodos.length === 0 ? (
+        <div className="ivy-card rounded-2xl px-5 py-8 text-center">
+          <p className="font-editorial text-[20px] font-normal text-[#143B2B]">
+            {statusTab === 'next_trip'
+              ? isFr
+                ? 'Rien mis de côté pour le prochain voyage'
+                : 'Nothing saved for your next trip yet'
+              : statusTab === 'done'
+                ? isFr
+                  ? 'Aucun élément marqué comme fait'
+                  : 'No completed items yet'
+                : isFr
+                  ? 'Votre liste ToDo est vide'
+                  : 'Your ToDo list is empty'}
+          </p>
+          <p className="mt-1.5 text-[12px] font-light leading-relaxed text-[#5F7067]">
+            {statusTab === 'next_trip'
+              ? isFr
+                ? 'Les envies marquées « Prochain voyage » pourront être réimportées automatiquement lors d’un futur séjour dans cette destination.'
+                : 'Items saved for your next trip can be automatically imported when creating a future trip to this destination.'
+              : isFr
+                ? 'Ajoutez des activités, restaurants à tester ou amis à voir pendant le séjour.'
+                : 'Add activities, restaurants to try, or friends to meet during your trip.'}
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {filteredTodos.map((item) => {
+            const effStatus = getEffectiveStatus(item);
+            const isDone = effStatus === 'done';
+            const isNextTrip = effStatus === 'next_trip';
+            const plannedDay = item.plannedDayId ? dayMap[item.plannedDayId] : undefined;
+            const plannedDayLbl = plannedDay ? getDayLabel(plannedDay, lang) : null;
+            const isScheduling = schedulingId === item.id;
 
             return (
               <article
-                key={act.id}
-                id={`bonus-card-${act.id}`}
-                className="ivy-card rounded-2xl p-4"
+                key={item.id}
+                id={`todo-card-${item.id}`}
+                className="ivy-card overflow-hidden rounded-2xl p-3.5"
               >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-light text-[#8F7038]">
-                    <span>{act.costLabel}</span>
-                    <span className="text-[#D4CBB9]">•</span>
-                    <span>{act.duration}</span>
+                <div className="flex items-start gap-2.5">
+                  {/* Category icon + done corner badge */}
+                  <span
+                    className={`relative mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border ${
+                      isDone
+                        ? 'border-[#E6EAE7] bg-[#F2F4F2]'
+                        : 'border-[#ECE7DE] bg-[#FAF8F4]'
+                    }`}
+                  >
+                    <TodoKindIcon
+                      kind={item.kind}
+                      className={`h-4 w-4 stroke-[1.6] ${isDone ? 'opacity-45' : ''}`}
+                    />
+                    {isDone && (
+                      <span className="absolute -bottom-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#6E8579] text-[#FAF8F4] ring-2 ring-white">
+                        <Check className="h-2 w-2 stroke-[2.8]" />
+                      </span>
+                    )}
+                  </span>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <h3
+                        className={`text-[14px] font-medium leading-snug ${
+                          isDone ? 'text-[#8A9690]' : 'text-[#143B2B]'
+                        }`}
+                      >
+                        {item.title}
+                      </h3>
+
+                      {typeof item.estimatedCost === 'number' && item.estimatedCost > 0 && (
+                        <span className="shrink-0 text-[11.5px] font-normal tabular-nums text-[#8F7038]">
+                          {formatCurrencyAmount(
+                            item.estimatedCost,
+                            state.currencies.tripCurrency,
+                            locale
+                          )}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Badges row: category + Planned day badge + Maps link */}
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-full bg-[#FAF8F4] border border-[#ECE7DE] px-2 py-0.5 text-[10px] font-normal text-[#5F7067]">
+                        {getKindLabel(item.kind, lang)}
+                      </span>
+
+                      {plannedDay && plannedDayLbl && (
+                        <button
+                          type="button"
+                          onClick={() => navigateToDay(plannedDay.id)}
+                          className="inline-flex items-center gap-1 rounded-full bg-[#EEF5F1] px-2 py-0.5 text-[10px] font-medium text-[#143B2B] transition hover:bg-[#DFECE4]"
+                        >
+                          <span>
+                            {isFr ? 'Planifié · J' : 'Planned · D'}
+                            {plannedDay.dayNumber} ({plannedDayLbl.dateShort})
+                          </span>
+                          <ArrowRight className="h-2.5 w-2.5" />
+                        </button>
+                      )}
+
+                      {item.location && (
+                        <a
+                          href={buildMapsUrl(item.title, item.location)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex max-w-full items-center gap-1 rounded-full border border-[#ECE7DE] bg-white px-2 py-0.5 text-[10px] font-light text-[#5F7067] transition hover:border-[#B39258] hover:text-[#143B2B]"
+                        >
+                          <Navigation className="h-2.5 w-2.5 shrink-0 text-[#B39258]" />
+                          <span className="truncate">{item.location}</span>
+                        </a>
+                      )}
+                    </div>
+
+                    {item.note && (
+                      <p
+                        className={`mt-1.5 text-[12px] font-light leading-relaxed ${
+                          isDone ? 'text-[#A3AEA8]' : 'text-[#5F7067]'
+                        }`}
+                      >
+                        {item.note}
+                      </p>
+                    )}
                   </div>
-                  <h4 className="font-editorial mt-1 text-[21px] font-medium leading-snug text-[#143B2B]">
-                    {act.title}
-                  </h4>
-                  <p className="mt-1 flex items-center gap-1.5 text-[12px] font-light text-[#5F7067]">
-                    <MapPin className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[#B39258]" />
-                    <span className="truncate">{act.neighborhood}</span>
-                  </p>
                 </div>
 
-                {isExpanded && (
-                  <div className="mt-3 space-y-2.5 border-t border-[#F2EDE4] pt-3 text-[13px] font-light leading-relaxed text-[#143B2B]/90">
-                    <p>{act.description}</p>
-                    <p className="text-[12px] text-[#5F7067]">
-                      {t.activities.access} : {act.transport}
-                    </p>
+                {/* Quick action bar */}
+                {canEdit && (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-1.5 border-t border-[#F2EDE4] pt-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {/* Planifier */}
+                      {!isDone && !isNextTrip && days.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isScheduling) {
+                              setSchedulingId(null);
+                            } else {
+                              setSchedulingId(item.id);
+                              setSchedulingBonusId(null);
+                              setTargetDayId(item.plannedDayId || selectedDayId || days[0].id);
+                              setTargetTime(item.kind === 'repas' ? '12h30' : '14h30');
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                            isScheduling
+                              ? 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
+                              : 'border-[#D8CEBC] bg-[#FAF8F4] text-[#143B2B] hover:border-[#143B2B]'
+                          }`}
+                        >
+                          <CalendarPlus className="h-3 w-3 stroke-[1.7] text-[#B39258]" />
+                          <span>
+                            {plannedDay
+                              ? isFr
+                                ? 'Replanifier'
+                                : 'Reschedule'
+                              : isFr
+                                ? 'Planifier'
+                                : 'Schedule'}
+                          </span>
+                        </button>
+                      )}
+
+                      {/* Fait */}
+                      <button
+                        type="button"
+                        onClick={() => handleToggleDone(item)}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                          isDone
+                            ? 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
+                            : 'border-[#ECE7DE] bg-white text-[#143B2B] hover:border-[#143B2B]'
+                        }`}
+                      >
+                        <Check className="h-3 w-3 stroke-[2.2]" />
+                        <span>{isFr ? 'Fait' : 'Done'}</span>
+                      </button>
+
+                      {/* Prochain voyage */}
+                      <button
+                        type="button"
+                        onClick={() => handleToggleNextTrip(item)}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                          isNextTrip
+                            ? 'border-[#B39258] bg-[#B39258] text-white'
+                            : 'border-[#ECE7DE] bg-white text-[#8F7038] hover:border-[#B39258]'
+                        }`}
+                      >
+                        <Bookmark className="h-3 w-3 stroke-[1.7]" />
+                        <span>
+                          {isNextTrip
+                            ? isFr
+                              ? 'Remettre à faire'
+                              : 'Move to To do'
+                            : isFr
+                              ? 'Prochain voyage'
+                              : 'Next trip'}
+                        </span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openEditForm(item)}
+                        aria-label={t.edit}
+                        className="flex h-7 w-7 items-center justify-center rounded-full border border-[#ECE7DE] bg-white text-[#5F7067] hover:border-[#B39258] hover:text-[#143B2B]"
+                      >
+                        <Pencil className="h-3 w-3 stroke-[1.6]" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteTodoItem(item.id)}
+                        aria-label={t.delete}
+                        className="flex h-7 w-7 items-center justify-center rounded-full border border-[#ECE7DE] bg-white text-[#5F7067] hover:border-[#7C2D36]/40 hover:text-[#7C2D36]"
+                      >
+                        <Trash2 className="h-3 w-3 stroke-[1.6]" />
+                      </button>
+                    </div>
                   </div>
                 )}
 
-                <div className="mt-3.5 border-t border-[#F2EDE4] pt-3">
-                  {isPicking ? (
-                    <div className="space-y-2.5 rounded-xl bg-[#FAF8F4] p-3">
-                      <div className="grid grid-cols-3 gap-2">
-                        <select
-                          value={targetDayId}
-                          onChange={(e) => setTargetDayId(e.target.value)}
-                          className="col-span-2 rounded-lg border border-[#ECE7DE] bg-white px-2.5 py-2 text-[12px] font-normal text-[#143B2B]"
-                        >
-                          {days.map((d) => {
-                            const dl = getDayLabel(d, lang);
-                            return (
-                              <option key={d.id} value={d.id}>
-                                {lang === 'fr' ? 'J' : 'D'}
-                                {d.dayNumber} · {dl.dateShort}
-                              </option>
-                            );
-                          })}
-                        </select>
-                        <TimePickerField
-                          value={targetTime}
-                          onChange={setTargetTime}
-                          placeholder="14h30"
-                          label={lang === 'fr' ? 'Horaire' : 'Time'}
-                          separator="h"
-                          minuteStep={5}
-                          lang={lang}
-                          className="rounded-lg border-[#ECE7DE] px-2.5 py-2 text-[12px] font-normal"
-                        />
-                      </div>
-                      <div className="flex justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setAssigningId(null)}
-                          className="rounded-lg border border-[#ECE7DE] bg-white px-3 py-1.5 text-[12px] font-light text-[#5F7067]"
-                        >
-                          {t.cancel}
-                        </button>
-                        <button
-                          type="button"
-                          id={`confirm-assign-${act.id}`}
-                          onClick={() => confirmAssign(act)}
-                          className="rounded-lg bg-[#143B2B] px-3.5 py-1.5 text-[12px] font-medium text-[#FAF8F4]"
-                        >
-                          {t.add}
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setExpandedId(isExpanded ? null : act.id)}
-                        className="inline-flex items-center gap-1 text-[12px] font-light text-[#8F7038]"
+                {/* Inline Day + Time scheduler */}
+                {canEdit && isScheduling && (
+                  <div className="mt-2.5 space-y-2 rounded-xl border border-[#E5DEC9] bg-[#FAF8F4] p-2.5">
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={targetDayId}
+                        onChange={(e) => setTargetDayId(e.target.value)}
+                        className="rounded-xl border border-[#ECE7DE] bg-white px-2.5 py-2 text-[12px] text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
                       >
-                        <span>{isExpanded ? t.less : t.details}</span>
-                        {isExpanded ? (
-                          <ChevronUp className="h-3.5 w-3.5 stroke-[1.5]" />
-                        ) : (
-                          <ChevronDown className="h-3.5 w-3.5 stroke-[1.5]" />
-                        )}
-                      </button>
-
-                      <div className="flex items-center gap-2">
-                        {assignedDay && (
-                          <button
-                            type="button"
-                            onClick={() => navigateToDay(assignedDay.id, 'planning')}
-                            className="inline-flex items-center gap-1 rounded-full bg-[#F8F3E9] px-2.5 py-1 text-[11px] font-medium text-[#143B2B]"
-                          >
-                            <Check className="h-3 w-3" />
-                            <span>
-                              {lang === 'fr' ? 'J' : 'D'}
-                              {assignedDay.dayNumber}
-                            </span>
-                          </button>
-                        )}
-                        {canEdit && (
-                          <button
-                            type="button"
-                            id={`assign-btn-${act.id}`}
-                            onClick={() => openAssignPicker(act)}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#143B2B] px-3 py-1.5 text-[12px] font-normal text-[#FAF8F4]"
-                          >
-                            <CalendarPlus className="h-3.5 w-3.5 stroke-[1.5] text-[#D7BD8A]" />
-                            <span>{t.activities.assign}</span>
-                          </button>
-                        )}
-                      </div>
+                        {days.map((d) => {
+                          const dl = getDayLabel(d, lang);
+                          return (
+                            <option key={d.id} value={d.id}>
+                              {isFr ? 'J' : 'D'}
+                              {d.dayNumber} · {dl.dateShort}
+                            </option>
+                          );
+                        })}
+                      </select>
+                      <TimePickerField
+                        value={targetTime}
+                        onChange={setTargetTime}
+                        lang={lang}
+                        label={isFr ? 'Heure de début' : 'Start time'}
+                      />
                     </div>
-                  )}
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => handleConfirmSchedule(item)}
+                      className="w-full rounded-xl bg-[#143B2B] py-2 text-[12px] font-medium text-[#FAF8F4]"
+                    >
+                      {isFr ? 'Ajouter au Planning' : 'Add to Plan'}
+                    </button>
+                  </div>
+                )}
               </article>
             );
           })}
         </div>
       )}
 
-      {filteredPlanned.length > 0 && (
-        <div className="space-y-3">
-          {isLondon && scope === 'all' && (
-            <h3 className="font-editorial pt-1 text-[22px] font-normal text-[#143B2B]">
-              {t.activities.plannedHeading}
-            </h3>
-          )}
-          {filteredPlanned.map((step) => {
-            const day = dayMap[step.dayId];
-            const dl = day ? getDayLabel(day, lang) : undefined;
-            return (
-              <div
-                key={step.id}
-                className="ivy-card flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 text-[11px] font-light text-[#8F7038]">
-                    {day && dl && (
-                      <span>
-                        {lang === 'fr' ? 'J' : 'D'}
-                        {day.dayNumber} · {dl.dateShort}
-                      </span>
+      {/* Integrated London Bonus Ideas Accordion (London trip only) */}
+      {isLondon && remainingBonusIdeas.length > 0 && (
+        <article className="ivy-card overflow-hidden rounded-2xl">
+          <button
+            type="button"
+            onClick={() => setBonusSectionOpen((v) => !v)}
+            className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left"
+          >
+            <div className="flex items-center gap-2">
+              <Compass className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
+              <span className="font-editorial text-[19px] font-normal text-[#143B2B]">
+                {isFr ? 'Idées bonus Londres' : 'London bonus ideas'}
+              </span>
+              <span className="rounded-full bg-[#FAF8F4] border border-[#ECE7DE] px-2 py-0.5 text-[10.5px] tabular-nums text-[#8F7038]">
+                {remainingBonusIdeas.length}
+              </span>
+            </div>
+            {bonusSectionOpen ? (
+              <ChevronUp className="h-4 w-4 text-[#B39258]" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-[#B39258]" />
+            )}
+          </button>
+
+          {bonusSectionOpen && (
+            <div className="divide-y divide-[#F2EDE4] border-t border-[#F2EDE4]">
+              {remainingBonusIdeas.map((bonus) => {
+                const isSchedBonus = schedulingBonusId === bonus.id;
+                return (
+                  <div key={bonus.id} className="space-y-2 px-4 py-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-[13.5px] font-medium text-[#143B2B]">
+                          {bonus.title}
+                        </p>
+                        <p className="mt-0.5 text-[11px] font-light text-[#5F7067]">
+                          {bonus.neighborhood} · {bonus.costLabel}
+                        </p>
+                      </div>
+                    </div>
+                    <p className="text-[11.5px] font-light leading-relaxed text-[#5F7067]">
+                      {bonus.description}
+                    </p>
+                    {canEdit && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleImportBonus(bonus, 'todo')}
+                          className="inline-flex items-center gap-1 rounded-full border border-[#ECE7DE] bg-[#FAF8F4] px-2.5 py-1 text-[11px] font-medium text-[#143B2B] hover:border-[#143B2B]"
+                        >
+                          <Plus className="h-3 w-3 text-[#B39258]" />
+                          <span>{isFr ? 'Ajouter à ToDo' : 'Add to ToDo'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSchedulingBonusId(isSchedBonus ? null : bonus.id);
+                            setSchedulingId(null);
+                            setTargetDayId(selectedDayId || days[0]?.id || '');
+                            setTargetTime(bonus.suggestedTime || '14h30');
+                          }}
+                          className="inline-flex items-center gap-1 rounded-full border border-[#D8CEBC] bg-white px-2.5 py-1 text-[11px] font-medium text-[#143B2B] hover:border-[#143B2B]"
+                        >
+                          <CalendarPlus className="h-3 w-3 text-[#B39258]" />
+                          <span>{isFr ? 'Planifier' : 'Schedule'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleImportBonus(bonus, 'next_trip')}
+                          className="inline-flex items-center gap-1 rounded-full border border-[#ECE7DE] bg-white px-2.5 py-1 text-[11px] font-medium text-[#8F7038] hover:border-[#B39258]"
+                        >
+                          <Bookmark className="h-3 w-3" />
+                          <span>{isFr ? 'Prochain voyage' : 'Next trip'}</span>
+                        </button>
+                      </div>
                     )}
-                    <span className="text-[#D4CBB9]">•</span>
-                    <span className="tabular-nums">{step.timeStart}</span>
+
+                    {canEdit && isSchedBonus && (
+                      <div className="mt-2 space-y-2 rounded-xl border border-[#E5DEC9] bg-[#FAF8F4] p-2.5">
+                        <div className="grid grid-cols-2 gap-2">
+                          <select
+                            value={targetDayId}
+                            onChange={(e) => setTargetDayId(e.target.value)}
+                            className="rounded-xl border border-[#ECE7DE] bg-white px-2.5 py-2 text-[12px] text-[#143B2B]"
+                          >
+                            {days.map((d) => {
+                              const dl = getDayLabel(d, lang);
+                              return (
+                                <option key={d.id} value={d.id}>
+                                  {isFr ? 'J' : 'D'}
+                                  {d.dayNumber} · {dl.dateShort}
+                                </option>
+                              );
+                            })}
+                          </select>
+                          <TimePickerField
+                            value={targetTime}
+                            onChange={setTargetTime}
+                            lang={lang}
+                            label={isFr ? 'Heure de début' : 'Start time'}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleScheduleBonus(bonus)}
+                          className="w-full rounded-xl bg-[#143B2B] py-2 text-[12px] font-medium text-[#FAF8F4]"
+                        >
+                          {isFr ? 'Ajouter au Planning' : 'Add to Plan'}
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  <p className="font-editorial mt-0.5 truncate text-[19px] font-medium text-[#143B2B]">
-                    {step.title}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => navigateToDay(step.dayId, 'planning')}
-                  aria-label="Open in Plan"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#ECE7DE] bg-[#FAF8F4] text-[#143B2B]"
-                >
-                  <ArrowRight className="h-3.5 w-3.5 stroke-[1.5]" />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {scope !== 'todo' && filteredBonus.length === 0 && filteredPlanned.length === 0 && (
-        <div className="ivy-card rounded-2xl p-6 text-center">
-          <p className="font-editorial text-[20px] font-normal text-[#143B2B]">
-            {t.activities.empty}
-          </p>
-          {activeTags.length > 0 ? (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTags([]);
-              }}
-              className="mt-3 rounded-xl bg-[#143B2B] px-4 py-2 text-[12px] font-normal text-[#FAF8F4]"
-            >
-              {t.activities.showAll}
-            </button>
-          ) : (
-            <p className="mt-1.5 text-[12.5px] font-light text-[#5F7067]">
-              {t.freeDayDesc}
-            </p>
+                );
+              })}
+            </div>
           )}
-        </div>
+        </article>
       )}
     </section>
   );

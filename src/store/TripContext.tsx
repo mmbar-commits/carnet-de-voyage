@@ -2209,9 +2209,9 @@ export function TripProvider({ children }: { children: ReactNode }) {
   );
 
   const addStep = useCallback(
-    (stepInput: Omit<TripStep, 'id' | 'order'>) => {
+    (stepInput: Omit<TripStep, 'id' | 'order'>): string => {
+      const newStepId = generateId('step');
       mutate((prev) => {
-        const newStepId = generateId('step');
         const cleanStepExpenses = (stepInput.expenses ?? []).filter(
           (item) => typeof item.amount === 'number' && !Number.isNaN(item.amount) && item.amount > 0
         );
@@ -2315,6 +2315,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
           language: lang,
         });
       }
+      return newStepId;
     },
     [authRequired, days, lang, mutate, setSelectedDayId]
   );
@@ -2556,6 +2557,11 @@ export function TripProvider({ children }: { children: ReactNode }) {
         ...prev,
         steps: prev.steps.filter((s) => s.id !== stepId),
         expenses: prev.expenses.filter((e) => e.linkedStepId !== stepId),
+        todos: (prev.todos ?? []).map((item) =>
+          item.plannedStepId === stepId
+            ? { ...item, plannedStepId: undefined, plannedDayId: undefined }
+            : item
+        ),
       }));
       if (existing) {
         const whenFr = formatStepWhen(existing.dayId, existing.timeStart, existing.timeEnd, 'fr');
@@ -2634,6 +2640,11 @@ export function TripProvider({ children }: { children: ReactNode }) {
           }),
           expenses: prev.expenses.map((e) =>
             e.linkedStepId === stepId ? { ...e, dayId: targetDayId } : e
+          ),
+          todos: (prev.todos ?? []).map((item) =>
+            item.plannedStepId === stepId
+              ? { ...item, plannedDayId: targetDayId }
+              : item
           ),
         };
       });
@@ -3845,6 +3856,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
           {
             id: generateId('todo'),
             kind: item.kind,
+            status: item.status ?? 'todo',
             title,
             location: item.location?.trim() || undefined,
             note: item.note?.trim() || undefined,
@@ -3854,6 +3866,9 @@ export function TripProvider({ children }: { children: ReactNode }) {
               item.estimatedCost >= 0
                 ? Math.round(item.estimatedCost * 100) / 100
                 : undefined,
+            plannedStepId: item.plannedStepId,
+            plannedDayId: item.plannedDayId,
+            bonusActivityId: item.bonusActivityId,
             createdAt: new Date().toISOString(),
           },
           ...(prev.todos ?? []),
@@ -3924,9 +3939,9 @@ export function TripProvider({ children }: { children: ReactNode }) {
       const todo = (bundleRef.current.state.todos ?? []).find((t) => t.id === todoId);
       if (!todo || !dayId) return;
 
-      addStep({
+      const newStepId = addStep({
         dayId,
-        kind: todo.kind,
+        kind: todo.kind === 'repas' ? 'repas' : 'activite',
         timeStart: timeStart.trim() || (todo.kind === 'repas' ? '12h30' : '14h30'),
         title: todo.title,
         location: todo.location || bundleRef.current.state.meta.destination,
@@ -3942,7 +3957,16 @@ export function TripProvider({ children }: { children: ReactNode }) {
 
       mutate((prev) => ({
         ...prev,
-        todos: (prev.todos ?? []).filter((item) => item.id !== todoId),
+        todos: (prev.todos ?? []).map((item) =>
+          item.id === todoId
+            ? {
+                ...item,
+                status: 'todo',
+                plannedStepId: newStepId,
+                plannedDayId: dayId,
+              }
+            : item
+        ),
       }));
     },
     [addStep, mutate]

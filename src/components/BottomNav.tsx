@@ -1,4 +1,4 @@
-import { BookOpen, CalendarDays, Compass, Info, Wallet } from 'lucide-react';
+import { BookOpen, CalendarDays, Info, ListChecks, Wallet } from 'lucide-react';
 import { UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
 import type { TabId } from '../types/trip';
@@ -6,7 +6,7 @@ import type { TabId } from '../types/trip';
 const NAV_ICONS: { id: TabId; icon: typeof CalendarDays }[] = [
   { id: 'planning', icon: CalendarDays },
   { id: 'carnet', icon: BookOpen },
-  { id: 'activites', icon: Compass },
+  { id: 'activites', icon: ListChecks },
   { id: 'budget', icon: Wallet },
   { id: 'infos', icon: Info },
 ];

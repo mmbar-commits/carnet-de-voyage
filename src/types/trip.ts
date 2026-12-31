@@ -290,13 +290,20 @@ export interface TripFlight {
   statusUrl?: string;
 }
 
+export type TripTodoKind = 'activite' | 'repas' | 'amis' | 'autre';
+export type TripTodoStatus = 'todo' | 'done' | 'next_trip';
+
 export interface TripTodoItem {
   id: string;
-  kind: 'activite' | 'repas';
+  kind: TripTodoKind;
+  status?: TripTodoStatus;
   title: string;
   location?: string;
   note?: string;
   estimatedCost?: number;
+  plannedStepId?: string;
+  plannedDayId?: string;
+  bonusActivityId?: string;
   createdAt: string;
 }
 

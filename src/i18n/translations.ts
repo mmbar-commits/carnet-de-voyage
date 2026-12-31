@@ -15,7 +15,7 @@ export const UI_TEXT = {
     nav: {
       planning: 'Planning',
       carnet: 'Journal',
-      activites: 'Activités',
+      activites: 'ToDo',
       budget: 'Budget',
       infos: 'Infos',
     },
@@ -422,7 +422,7 @@ export const UI_TEXT = {
     nav: {
       planning: 'Plan',
       carnet: 'Journal',
-      activites: 'Activities',
+      activites: 'ToDo',
       budget: 'Budget',
       infos: 'Info',
     },

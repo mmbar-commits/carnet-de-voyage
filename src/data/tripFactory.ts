@@ -512,6 +512,7 @@ export interface CreateBlankTripInput {
   initialSteps?: import('../types/trip').TripStep[];
   initialGroceries?: import('../types/trip').GroceryItem[];
   initialFlights?: import('../types/trip').TripFlight[];
+  initialTodos?: import('../types/trip').TripTodoItem[];
 }
 
 export function createBlankTripState(
@@ -629,6 +630,9 @@ export function createBlankTripState(
     checklist: finalChecklist,
     ...(input.initialGroceries && input.initialGroceries.length > 0
       ? { groceries: input.initialGroceries }
+      : {}),
+    ...(input.initialTodos && input.initialTodos.length > 0
+      ? { todos: input.initialTodos }
       : {}),
     rates: {
       madPerGbp: homePerTrip,

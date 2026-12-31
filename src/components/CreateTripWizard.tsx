@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   ArrowRight,
+  Bookmark,
   Calendar,
   Check,
   CloudSun,
@@ -28,6 +29,7 @@ import {
   geocodeDestination,
 } from '../data/tripFactory';
 import { getWeatherConditionLabel } from '../i18n/translations';
+import { loadTripStateForCode, loadUserTripState } from '../store/storage';
 import {
   generateTripSetupRemote,
   searchFlightsByRouteRemote,
@@ -47,6 +49,7 @@ import type {
   GroceryItem,
   TripFlight,
   TripStep,
+  TripTodoItem,
 } from '../types/trip';
 import { useModalBackHandler } from '../utils/backNavigation';
 import { getIndividualTravelers } from '../utils/expensePeople';
@@ -84,7 +87,7 @@ export function CreateTripWizard({
   onClose,
   onCreated,
 }: CreateTripWizardProps) {
-  const { lang, state, createNewTrip } = useTrip();
+  const { lang, state, authUser, trips, createNewTrip } = useTrip();
   const isFr = lang === 'fr';
 
   useModalBackHandler(open, onClose);
@@ -97,6 +100,67 @@ export function CreateTripWizard({
   const [destination, setDestination] = useState('');
   const [title, setTitle] = useState('');
   const [neighborhood, setNeighborhood] = useState('');
+  const [importNextTripTodos, setImportNextTripTodos] = useState(true);
+
+  const matchingNextTripTodos = useMemo<{
+    items: TripTodoItem[];
+    sourceTitles: string[];
+  }>(() => {
+    const normalizeDest = (raw: string): string => {
+      const base = raw
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+      const aliases: Record<string, string> = {
+        londres: 'london',
+        rome: 'roma',
+        venise: 'venice',
+        florence: 'firenze',
+        marrakesh: 'marrakech',
+        lisbonne: 'lisbon',
+        barcelone: 'barcelona',
+        bruxelles: 'brussels',
+        geneve: 'geneva',
+        pekin: 'beijing',
+      };
+      return aliases[base] ?? base;
+    };
+
+    const targetNorm = normalizeDest(destination);
+    if (targetNorm.length < 2) return { items: [], sourceTitles: [] };
+
+    const seenTitles = new Set<string>();
+    const collected: TripTodoItem[] = [];
+    const sourceSet = new Set<string>();
+
+    const inspectTripState = (tripState: typeof state | null | undefined) => {
+      if (!tripState?.meta?.destination || !Array.isArray(tripState.todos)) return;
+      const dNorm = normalizeDest(tripState.meta.destination);
+      if (!dNorm || (dNorm !== targetNorm && !dNorm.includes(targetNorm) && !targetNorm.includes(dNorm))) {
+        return;
+      }
+      const nextItems = tripState.todos.filter((td) => td.status === 'next_trip');
+      if (nextItems.length === 0) return;
+      if (tripState.meta.title) sourceSet.add(tripState.meta.title);
+      for (const td of nextItems) {
+        const key = td.title.trim().toLowerCase();
+        if (!key || seenTitles.has(key)) continue;
+        seenTitles.add(key);
+        collected.push(td);
+      }
+    };
+
+    inspectTripState(state);
+    for (const summary of trips) {
+      const loaded = authUser?.id
+        ? loadUserTripState(authUser.id, summary.id)
+        : loadTripStateForCode(summary.id);
+      inspectTripState(loaded);
+    }
+
+    return { items: collected, sourceTitles: Array.from(sourceSet) };
+  }, [destination, state, trips, authUser?.id]);
   const [resolvedGeo, setResolvedGeo] = useState<{
     name: string;
     lat: number;
@@ -774,6 +838,20 @@ export function CreateTripWizard({
         resort: 'Resort',
       };
 
+      const initialTodos: TripTodoItem[] | undefined =
+        importNextTripTodos && matchingNextTripTodos.items.length > 0
+          ? matchingNextTripTodos.items.map((item, idx) => ({
+              id: `todo-imp-${Date.now()}-${idx}`,
+              kind: item.kind,
+              status: 'todo',
+              title: item.title,
+              location: item.location,
+              note: item.note,
+              estimatedCost: item.estimatedCost,
+              createdAt: new Date().toISOString(),
+            }))
+          : undefined;
+
       const res = await createNewTrip({
         title: finalTitle,
         destination: finalDest,
@@ -796,6 +874,7 @@ export function CreateTripWizard({
         initialGroceries,
         initialFlights:
           selectedFlights.length > 0 ? selectedFlights : undefined,
+        initialTodos,
       });
 
       if (!res.ok) {
@@ -2039,6 +2118,54 @@ export function CreateTripWizard({
                         </div>
                       );
                     })}
+
+                    {matchingNextTripTodos.items.length > 0 && (
+                      <div className="rounded-2xl border border-[#E5DEC9] bg-[#F8F3E9]/70 p-3.5">
+                        <div className="flex items-start gap-2.5">
+                          <Bookmark className="mt-0.5 h-4 w-4 shrink-0 stroke-[1.6] text-[#B39258]" />
+                          <div className="min-w-0">
+                            <p className="text-[13px] font-medium leading-snug text-[#143B2B]">
+                              {isFr
+                                ? `Importer vos ${matchingNextTripTodos.items.length} envies « Prochain voyage »`
+                                : `Import your ${matchingNextTripTodos.items.length} "Next trip" ideas`}
+                            </p>
+                            <p className="mt-0.5 text-[11.5px] font-light text-[#5F7067]">
+                              {matchingNextTripTodos.items
+                                .slice(0, 3)
+                                .map((it) => it.title)
+                                .join(' · ')}
+                              {matchingNextTripTodos.items.length > 3
+                                ? ` +${matchingNextTripTodos.items.length - 3}`
+                                : ''}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="mt-2.5 grid grid-cols-2 gap-1.5 rounded-xl bg-white/80 p-1">
+                          <button
+                            type="button"
+                            onClick={() => setImportNextTripTodos(true)}
+                            className={`rounded-lg py-1.5 text-[12px] transition ${
+                              importNextTripTodos
+                                ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
+                                : 'text-[#5F7067]'
+                            }`}
+                          >
+                            {isFr ? 'Oui' : 'Yes'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setImportNextTripTodos(false)}
+                            className={`rounded-lg py-1.5 text-[12px] transition ${
+                              !importNextTripTodos
+                                ? 'bg-[#143B2B] font-medium text-[#FAF8F4]'
+                                : 'text-[#5F7067]'
+                            }`}
+                          >
+                            {isFr ? 'Non' : 'No'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Compact summary */}

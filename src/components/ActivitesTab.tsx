@@ -171,6 +171,8 @@ export function ActivitesTab() {
   const [targetTime, setTargetTime] = useState<string>('14h30');
   const [bonusSectionOpen, setBonusSectionOpen] = useState(false);
   const [banner, setBanner] = useState<{ title: string; dayId?: string } | null>(null);
+  const formBodyRef = useRef<HTMLDivElement | null>(null);
+  const locationFieldRef = useRef<HTMLDivElement | null>(null);
 
   const selectedTodo = useMemo(
     () => (selectedTodoId ? todos.find((td) => td.id === selectedTodoId) ?? null : null),
@@ -180,6 +182,12 @@ export function ActivitesTab() {
   useModalBackHandler(Boolean(selectedTodo), () => {
     setSelectedTodoId(null);
     setSchedulingId(null);
+    setDrawerKindPickerOpen(false);
+  });
+
+  useModalBackHandler(canEdit && showForm, () => {
+    setShowForm(false);
+    setEditingId(null);
   });
 
   useEffect(() => {
@@ -320,12 +328,6 @@ export function ActivitesTab() {
     setLocSuggestOpen(false);
     setPlaceSuggestions([]);
     setShowForm(true);
-    window.setTimeout(() => {
-      document.getElementById('todo-form')?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'start',
-      });
-    }, 60);
   };
 
   const handleSaveForm = (e: FormEvent) => {
@@ -449,7 +451,7 @@ export function ActivitesTab() {
           <button
             type="button"
             id="todo-add-btn"
-            onClick={() => (showForm ? setShowForm(false) : openAddForm())}
+            onClick={openAddForm}
             className="inline-flex items-center gap-1.5 rounded-full bg-[#143B2B] px-3.5 py-2 text-[12px] font-medium text-[#FAF8F4] shadow-xs transition hover:bg-[#1E543E] active:scale-[0.98]"
           >
             <Plus className="h-3.5 w-3.5 stroke-[2] text-[#D7BD8A]" />
@@ -557,222 +559,301 @@ export function ActivitesTab() {
         })}
       </div>
 
-      {/* Add / Edit Inline Form */}
-      {canEdit && showForm && (
-        <form
-          id="todo-form"
-          onSubmit={handleSaveForm}
-          className="ivy-card space-y-3 rounded-2xl p-4"
-        >
-          <div className="flex items-center justify-between">
-            <h3 className="font-editorial text-[20px] font-normal text-[#143B2B]">
-              {editingId
-                ? isFr
-                  ? 'Modifier l’envie'
-                  : 'Edit item'
-                : isFr
-                  ? 'Nouvelle envie ToDo'
-                  : 'New ToDo item'}
-            </h3>
-            <button
-              type="button"
-              onClick={() => {
+      {/* Add / Edit Drawer Popup (matching StepModal) */}
+      {canEdit &&
+        showForm &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="todo-modal-title"
+            className="fixed inset-0 z-[70] flex items-end justify-center bg-[#143B2B]/40 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
                 setShowForm(false);
                 setEditingId(null);
-              }}
-              className="text-[11.5px] font-light text-[#5F7067] hover:text-[#143B2B]"
-            >
-              {t.cancel}
-            </button>
-          </div>
-
-          {/* Kind selector */}
-          <div className="grid grid-cols-4 gap-1.5">
-            {TODO_KINDS.map((kind) => {
-              const active = formKind === kind;
-              return (
-                <button
-                  key={kind}
-                  type="button"
-                  onClick={() => setFormKind(kind)}
-                  className={`flex flex-col items-center gap-1 rounded-xl border px-1.5 py-2 text-[11px] font-medium transition ${
-                    active
-                      ? 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
-                      : 'border-[#ECE7DE] bg-[#FAF8F4] text-[#5F7067] hover:border-[#B39258]'
-                  }`}
-                >
-                  <TodoKindIcon
-                    kind={kind}
-                    className={`h-3.5 w-3.5 stroke-[1.7] ${active ? '!text-[#D7BD8A]' : ''}`}
-                  />
-                  <span className="truncate">{getKindLabel(kind, lang)}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Title */}
-          <div>
-            <label className="mb-1 block text-[10.5px] font-medium uppercase tracking-wider text-[#5F7067]">
-              {isFr ? 'Titre *' : 'Title *'}
-            </label>
-            <input
-              id="todo-title-input"
-              type="text"
-              required
-              value={formTitle}
-              onChange={(e) => setFormTitle(e.target.value)}
-              placeholder={
-                formKind === 'amis'
-                  ? isFr
-                    ? 'Ex. Voir Sarah & Tom'
-                    : 'e.g. Meet Sarah & Tom'
-                  : formKind === 'repas'
-                    ? isFr
-                      ? 'Ex. Dishoom Shoreditch'
-                      : 'e.g. Dishoom Shoreditch'
-                    : isFr
-                      ? 'Ex. Tate Modern, Sky Garden…'
-                      : 'e.g. Tate Modern, Sky Garden…'
               }
-              className="w-full rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2 text-[13px] text-[#143B2B] focus:border-[#143B2B] focus:bg-white focus:outline-none"
-            />
-          </div>
-
-          {/* Location with Maps Autocomplete */}
-          <div className="relative">
-            <div className="mb-1 flex items-center justify-between">
-              <label className="block text-[10.5px] font-medium uppercase tracking-wider text-[#5F7067]">
-                {isFr ? 'Lieu / quartier (optionnel)' : 'Location / area (optional)'}
-              </label>
-              {locSuggestOpen && suggestLoading && (
-                <Loader2 className="h-3 w-3 animate-spin text-[#B39258]" />
-              )}
-            </div>
-            <input
-              id="todo-location-input"
-              type="text"
-              autoComplete="off"
-              value={formLocation}
-              onFocus={() => setLocSuggestOpen(true)}
-              onBlur={() => window.setTimeout(() => setLocSuggestOpen(false), 160)}
-              onChange={(e) => {
-                suppressQueryRef.current = null;
-                setFormLocation(e.target.value);
-                setLocSuggestOpen(true);
-              }}
-              placeholder={state.meta.destination}
-              className="w-full rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2 text-[13px] text-[#143B2B] focus:border-[#143B2B] focus:bg-white focus:outline-none"
-            />
-            {locSuggestOpen && placeSuggestions.length > 0 && (
-              <div className="mt-1.5 overflow-hidden rounded-xl border border-[#DFD8C9] bg-white shadow-md">
-                <ul className="max-h-40 divide-y divide-[#F2EDE4] overflow-y-auto">
-                  {placeSuggestions.map((place) => (
-                    <li key={place.id}>
-                      <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          const label = place.address || place.name;
-                          suppressQueryRef.current = label;
-                          setFormLocation(label);
-                          if (!formTitle.trim()) setFormTitle(place.name);
-                          setLocSuggestOpen(false);
-                          setPlaceSuggestions([]);
-                        }}
-                        className="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-[#FAF8F4]"
-                      >
-                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B39258]" />
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-[12px] font-medium text-[#143B2B]">
-                            {place.name}
-                          </p>
-                          {place.subtitle && (
-                            <p className="truncate text-[10.5px] font-light text-[#5F7067]">
-                              {place.subtitle}
-                            </p>
-                          )}
-                        </div>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
-
-          {/* Note + Cost */}
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-[10.5px] font-medium uppercase tracking-wider text-[#5F7067]">
-                {isFr ? 'Notes (optionnel)' : 'Notes (optional)'}
-              </label>
-              <textarea
-                id="todo-note-input"
-                rows={2}
-                value={formNote}
-                onChange={(e) => setFormNote(e.target.value)}
-                placeholder={
-                  isFr
-                    ? 'Ex. Fermé le lundi, recommandé par…, à faire au printemps…'
-                    : 'e.g. Closed Mondays, recommended by…, save for spring…'
-                }
-                className="w-full resize-none rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2 text-[12.5px] font-light text-[#143B2B] focus:border-[#143B2B] focus:bg-white focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-[10.5px] font-medium uppercase tracking-wider text-[#5F7067]">
-                {isFr ? `Budget (${tripCurrencyChip})` : `Est. (${tripCurrencyChip})`}
-              </label>
-              <input
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="0.5"
-                value={formCostStr}
-                onChange={(e) => setFormCostStr(e.target.value)}
-                placeholder="0"
-                className="w-full rounded-xl border border-[#ECE7DE] bg-[#FAF8F4] px-3 py-2 text-[13px] tabular-nums text-[#143B2B] focus:border-[#143B2B] focus:bg-white focus:outline-none"
-              />
-            </div>
-          </div>
-
-          {/* Status selector */}
-          <div className="grid grid-cols-3 gap-1.5">
-            {(
-              [
-                ['todo', isFr ? 'À faire' : 'To do'],
-                ['done', isFr ? 'Fait' : 'Done'],
-                ['next_trip', isFr ? 'Prochain voyage' : 'Next trip'],
-              ] as const
-            ).map(([st, label]) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => setFormStatus(st)}
-                className={`rounded-xl border py-1.5 text-[11px] font-medium transition ${
-                  formStatus === st
-                    ? st === 'next_trip'
-                      ? 'border-[#B39258] bg-[#B39258] text-white'
-                      : 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
-                    : 'border-[#ECE7DE] bg-[#FAF8F4] text-[#5F7067]'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="submit"
-            id="todo-save-btn"
-            className="w-full rounded-xl bg-[#143B2B] py-2.5 text-[13px] font-medium text-[#FAF8F4] transition hover:bg-[#1E543E]"
+            }}
           >
-            {editingId ? t.save : isFr ? 'Ajouter à ToDo' : 'Add to ToDo'}
-          </button>
-        </form>
-      )}
+            <div
+              className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-[#E7E2D8] bg-[#FAF8F4] shadow-xl sm:rounded-3xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex shrink-0 items-center justify-between border-b border-[#E7E2D8] px-5 pt-4 pb-3">
+                <h2
+                  id="todo-modal-title"
+                  className="font-editorial text-[24px] font-semibold text-[#143B2B]"
+                >
+                  {editingId
+                    ? isFr
+                      ? 'Modifier l’envie'
+                      : 'Edit item'
+                    : isFr
+                      ? 'Nouvelle envie ToDo'
+                      : 'New ToDo item'}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowForm(false);
+                    setEditingId(null);
+                  }}
+                  aria-label={isFr ? 'Fermer' : 'Close'}
+                  className="flex h-8 w-8 items-center justify-center rounded-full border border-[#E7E2D8] bg-white text-[#143B2B]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <form
+                id="todo-form"
+                onSubmit={handleSaveForm}
+                className="flex min-h-0 flex-1 flex-col overflow-hidden"
+              >
+                <div
+                  ref={formBodyRef}
+                  className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-5 py-4 text-[13px]"
+                >
+                  {/* Kind selector */}
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {TODO_KINDS.map((kind) => {
+                      const active = formKind === kind;
+                      return (
+                        <button
+                          key={kind}
+                          type="button"
+                          onClick={() => setFormKind(kind)}
+                          className={`flex flex-col items-center gap-1 rounded-xl border px-1.5 py-2 text-[11px] font-medium transition ${
+                            active
+                              ? 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
+                              : 'border-[#E7E2D8] bg-white text-[#5F7067] hover:border-[#B39258]'
+                          }`}
+                        >
+                          <TodoKindIcon
+                            kind={kind}
+                            className={`h-3.5 w-3.5 stroke-[1.7] ${active ? '!text-[#D7BD8A]' : ''}`}
+                          />
+                          <span className="truncate">{getKindLabel(kind, lang)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Title */}
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]">
+                      {isFr ? 'Titre *' : 'Title *'}
+                    </label>
+                    <input
+                      id="todo-title-input"
+                      type="text"
+                      required
+                      value={formTitle}
+                      onChange={(e) => setFormTitle(e.target.value)}
+                      placeholder={
+                        formKind === 'amis'
+                          ? isFr
+                            ? 'Ex. Voir Sarah & Tom'
+                            : 'e.g. Meet Sarah & Tom'
+                          : formKind === 'repas'
+                            ? isFr
+                              ? 'Ex. Dishoom Shoreditch'
+                              : 'e.g. Dishoom Shoreditch'
+                            : isFr
+                              ? 'Ex. Tate Modern, Sky Garden…'
+                              : 'e.g. Tate Modern, Sky Garden…'
+                      }
+                      className="w-full rounded-xl border border-[#E7E2D8] bg-white px-3 py-2 text-[13px] text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
+                    />
+                  </div>
+
+                  {/* Location with Maps Autocomplete */}
+                  <div ref={locationFieldRef} className="relative">
+                    <div className="mb-1 flex items-center justify-between">
+                      <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]">
+                        {isFr ? 'Lieu / quartier (optionnel)' : 'Location / area (optional)'}
+                      </label>
+                      {locSuggestOpen && suggestLoading && (
+                        <Loader2 className="h-3 w-3 animate-spin text-[#B39258]" />
+                      )}
+                    </div>
+                    <input
+                      id="todo-location-input"
+                      type="text"
+                      autoComplete="off"
+                      value={formLocation}
+                      onFocus={() => {
+                        setLocSuggestOpen(true);
+                        window.setTimeout(() => {
+                          const container = formBodyRef.current;
+                          const field = locationFieldRef.current;
+                          if (!container || !field) return;
+                          const top =
+                            field.getBoundingClientRect().top -
+                            container.getBoundingClientRect().top +
+                            container.scrollTop -
+                            12;
+                          container.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+                        }, 150);
+                      }}
+                      onBlur={() => window.setTimeout(() => setLocSuggestOpen(false), 160)}
+                      onChange={(e) => {
+                        suppressQueryRef.current = null;
+                        setFormLocation(e.target.value);
+                        setLocSuggestOpen(true);
+                      }}
+                      placeholder={state.meta.destination}
+                      className="w-full rounded-xl border border-[#E7E2D8] bg-white px-3 py-2 text-[13px] text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
+                    />
+                    {locSuggestOpen && placeSuggestions.length > 0 && (
+                      <div className="mt-1.5 overflow-hidden rounded-xl border border-[#DFD8C9] bg-white shadow-md">
+                        <ul className="max-h-40 divide-y divide-[#F2EDE4] overflow-y-auto">
+                          {placeSuggestions.map((place) => (
+                            <li key={place.id}>
+                              <button
+                                type="button"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => {
+                                  const label = place.address || place.name;
+                                  suppressQueryRef.current = label;
+                                  setFormLocation(label);
+                                  if (!formTitle.trim()) setFormTitle(place.name);
+                                  setLocSuggestOpen(false);
+                                  setPlaceSuggestions([]);
+                                }}
+                                className="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-[#FAF8F4]"
+                              >
+                                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B39258]" />
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-[12px] font-medium text-[#143B2B]">
+                                    {place.name}
+                                  </p>
+                                  {place.subtitle && (
+                                    <p className="truncate text-[10.5px] font-light text-[#5F7067]">
+                                      {place.subtitle}
+                                    </p>
+                                  )}
+                                </div>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Note + Cost */}
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]">
+                        {isFr ? 'Notes (optionnel)' : 'Notes (optional)'}
+                      </label>
+                      <textarea
+                        id="todo-note-input"
+                        rows={2}
+                        value={formNote}
+                        onChange={(e) => setFormNote(e.target.value)}
+                        placeholder={
+                          isFr
+                            ? 'Ex. Fermé le lundi, recommandé par…, à faire au printemps…'
+                            : 'e.g. Closed Mondays, recommended by…, save for spring…'
+                        }
+                        className="w-full resize-none rounded-xl border border-[#E7E2D8] bg-white px-3 py-2 text-[12.5px] font-light text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]">
+                        {isFr ? `Budget (${tripCurrencyChip})` : `Est. (${tripCurrencyChip})`}
+                      </label>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="0.5"
+                        value={formCostStr}
+                        onChange={(e) => setFormCostStr(e.target.value)}
+                        placeholder="0"
+                        className="w-full rounded-xl border border-[#E7E2D8] bg-white px-3 py-2 text-[13px] tabular-nums text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Status selector */}
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#4C6358]">
+                      {isFr ? 'Statut' : 'Status'}
+                    </label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          ['todo', isFr ? 'À faire' : 'To do'],
+                          ['done', isFr ? 'Fait' : 'Done'],
+                          ['next_trip', isFr ? 'Prochain voyage' : 'Next trip'],
+                        ] as const
+                      ).map(([st, label]) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => setFormStatus(st)}
+                          className={`rounded-xl border py-2 text-[11.5px] font-medium transition ${
+                            formStatus === st
+                              ? st === 'next_trip'
+                                ? 'border-[#B39258] bg-[#B39258] text-white'
+                                : 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
+                              : 'border-[#E7E2D8] bg-white text-[#5F7067]'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Sticky Footer (matching StepModal) */}
+                <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#E7E2D8] bg-[#FAF8F4] px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                  {editingId ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        deleteTodoItem(editingId);
+                        setShowForm(false);
+                        setEditingId(null);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#7C2D36]/30 bg-[#FDF3F4] px-3.5 py-2.5 text-[12.5px] font-semibold text-[#7C2D36]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      {t.delete}
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowForm(false);
+                        setEditingId(null);
+                      }}
+                      className="rounded-xl border border-[#E7E2D8] bg-white px-4 py-2.5 text-[12.5px] font-semibold text-[#4C6358]"
+                    >
+                      {t.cancel}
+                    </button>
+                    <button
+                      type="submit"
+                      id="todo-save-btn"
+                      className="rounded-xl bg-[#143B2B] px-5 py-2.5 text-[12.5px] font-semibold text-[#FAF8F4] shadow-xs hover:bg-[#1E543E]"
+                    >
+                      {editingId ? t.save : isFr ? 'Ajouter' : 'Add'}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* ToDo List */}
       {filteredTodos.length === 0 ? (

@@ -4,11 +4,15 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronUp,
   CreditCard,
   Delete,
   Plus,
+  Ticket,
   Trash2,
   Users,
+  UtensilsCrossed,
   X,
 } from 'lucide-react';
 import {
@@ -16,15 +20,22 @@ import {
   getApproxRate,
   getCurrencyChipLabel,
 } from '../data/currencies';
+import { isValidTransportMode } from '../data/transports';
 import { getCategoryLabel, getDayLabel, UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
-import type { Expense, ExpenseCategory, Language } from '../types/trip';
+import type {
+  Expense,
+  ExpenseCategory,
+  Language,
+  TransportMode,
+} from '../types/trip';
 import { useModalBackHandler } from '../utils/backNavigation';
 import {
   getIndividualTravelers,
   resolveExpensePeople,
 } from '../utils/expensePeople';
 import { ExpenseCategoryIcon } from './ExpenseCategoryIcon';
+import { TransportModeIcon } from './TransportModeIcon';
 
 const LAST_PAYMENT_STORAGE_PREFIX = 'carnet-last-payment-method-v1';
 const LAST_EXPENSE_PREFS_PREFIX = 'carnet-last-expense-prefs-v1';
@@ -432,12 +443,166 @@ export function ExpenseModal({
     [dayId, state.steps]
   );
 
+  const [stepPickerOpen, setStepPickerOpen] = useState(false);
+
+  useEffect(() => {
+    setStepPickerOpen(false);
+  }, [dayId]);
+
   useEffect(() => {
     if (hideDaySelector || !linkedStepId) return;
     if (!dayStepsForSelectedDay.some((s) => s.id === linkedStepId)) {
       setLinkedStepId('');
     }
   }, [dayStepsForSelectedDay, hideDaySelector, linkedStepId]);
+
+  const selectedLinkedStep = useMemo(
+    () =>
+      linkedStepId
+        ? dayStepsForSelectedDay.find((s) => s.id === linkedStepId) ?? null
+        : null,
+    [dayStepsForSelectedDay, linkedStepId]
+  );
+
+  const renderStepKindIcon = (step: (typeof dayStepsForSelectedDay)[number]) => {
+    if (step.kind === 'repas') {
+      return <UtensilsCrossed className="h-3.5 w-3.5 stroke-[1.6] text-[#B39258]" />;
+    }
+    if (step.kind === 'transport') {
+      const mode: TransportMode = isValidTransportMode(step.transportMode)
+        ? step.transportMode
+        : 'autre';
+      return <TransportModeIcon mode={mode} className="h-3.5 w-3.5 stroke-[1.6] text-[#3D594B]" />;
+    }
+    return <Ticket className="h-3.5 w-3.5 stroke-[1.6] text-[#143B2B]" />;
+  };
+
+  const renderLinkedStepPicker = (idPrefix: string, roundedClass: string) => {
+    if (hideDaySelector || dayStepsForSelectedDay.length === 0) return null;
+
+    return (
+      <div>
+        <label className="mb-1 block text-[11px] font-normal uppercase tracking-wider text-[#5F7067]">
+          {lang === 'fr'
+            ? 'Activité associée (optionnel)'
+            : 'Linked activity (optional)'}
+        </label>
+
+        <button
+          type="button"
+          id={`${idPrefix}-expense-step-trigger`}
+          aria-expanded={stepPickerOpen}
+          onClick={() => setStepPickerOpen((v) => !v)}
+          className={`flex w-full items-center justify-between gap-2 ${roundedClass} border bg-white px-3.5 py-2.5 text-left transition ${
+            stepPickerOpen
+              ? 'border-[#143B2B]'
+              : 'border-[#ECE7DE] hover:border-[#B39258]'
+          }`}
+        >
+          {selectedLinkedStep ? (
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              {selectedLinkedStep.timeStart && (
+                <span className="shrink-0 text-[11.5px] font-medium tabular-nums text-[#8F7038]">
+                  {selectedLinkedStep.timeStart}
+                </span>
+              )}
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#ECE7DE] bg-[#FAF8F4]">
+                {renderStepKindIcon(selectedLinkedStep)}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-[13px] font-normal text-[#143B2B]">
+                {selectedLinkedStep.title}
+              </span>
+            </div>
+          ) : (
+            <span className="truncate text-[13px] font-light text-[#5F7067]">
+              {lang === 'fr'
+                ? 'Aucune (dépense libre)'
+                : 'None (standalone expense)'}
+            </span>
+          )}
+          {stepPickerOpen ? (
+            <ChevronUp className="h-4 w-4 shrink-0 stroke-[1.6] text-[#B39258]" />
+          ) : (
+            <ChevronDown className="h-4 w-4 shrink-0 stroke-[1.6] text-[#B39258]" />
+          )}
+        </button>
+
+        {stepPickerOpen && (
+          <div className="mt-1.5 overflow-hidden rounded-2xl border border-[#DFD8C9] bg-white shadow-sm">
+            <ul className="max-h-56 divide-y divide-[#F2EDE4] overflow-y-auto overscroll-contain">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLinkedStepId('');
+                    setStepPickerOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between gap-2.5 px-3.5 py-2.5 text-left transition ${
+                    !linkedStepId ? 'bg-[#FAF8F4]' : 'hover:bg-[#FAF8F4]'
+                  }`}
+                >
+                  <span className="text-[12.5px] font-light text-[#5F7067]">
+                    {lang === 'fr'
+                      ? 'Aucune (dépense libre)'
+                      : 'None (standalone expense)'}
+                  </span>
+                  {!linkedStepId && (
+                    <span className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-[#143B2B] text-[#FAF8F4]">
+                      <Check className="h-2.5 w-2.5 stroke-[2.6]" />
+                    </span>
+                  )}
+                </button>
+              </li>
+
+              {dayStepsForSelectedDay.map((s) => {
+                const isSelected = linkedStepId === s.id;
+                const showLoc =
+                  s.location &&
+                  s.location.toLowerCase() !== state.meta.destination.toLowerCase();
+                return (
+                  <li key={s.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLinkedStepId(s.id);
+                        if (!title.trim()) setTitle(s.title);
+                        setStepPickerOpen(false);
+                      }}
+                      className={`flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left transition ${
+                        isSelected ? 'bg-[#EEF5F1]/70' : 'hover:bg-[#FAF8F4]'
+                      }`}
+                    >
+                      <span className="w-11 shrink-0 text-[11.5px] font-medium tabular-nums text-[#8F7038]">
+                        {s.timeStart}
+                      </span>
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#ECE7DE] bg-[#FAF8F4]">
+                        {renderStepKindIcon(s)}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[13px] font-normal leading-snug text-[#143B2B]">
+                          {s.title}
+                        </p>
+                        {showLoc && (
+                          <p className="truncate text-[11px] font-light text-[#5F7067]">
+                            {s.location}
+                          </p>
+                        )}
+                      </div>
+                      {isSelected && (
+                        <span className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-[#143B2B] text-[#FAF8F4]">
+                          <Check className="h-2.5 w-2.5 stroke-[2.6]" />
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   // Handle Android back button: close modal cleanly
   useModalBackHandler(true, onClose);
@@ -1152,45 +1317,7 @@ export function ExpenseModal({
                   </div>
                 )}
 
-                {!hideDaySelector && dayStepsForSelectedDay.length > 0 && (
-                  <div>
-                    <label
-                      htmlFor="quiz-expense-step-input"
-                      className="mb-1 block text-[11px] font-normal uppercase tracking-wider text-[#5F7067]"
-                    >
-                      {lang === 'fr'
-                        ? 'Activité associée (optionnel)'
-                        : 'Linked activity (optional)'}
-                    </label>
-                    <select
-                      id="quiz-expense-step-input"
-                      value={linkedStepId}
-                      onChange={(e) => {
-                        const nextId = e.target.value;
-                        setLinkedStepId(nextId);
-                        if (nextId && !title.trim()) {
-                          const picked = dayStepsForSelectedDay.find(
-                            (s) => s.id === nextId
-                          );
-                          if (picked) setTitle(picked.title);
-                        }
-                      }}
-                      className="w-full rounded-2xl border border-[#ECE7DE] bg-white px-3.5 py-2.5 text-[13.5px] font-normal text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
-                    >
-                      <option value="">
-                        {lang === 'fr'
-                          ? 'Aucune (dépense libre)'
-                          : 'None (standalone expense)'}
-                      </option>
-                      {dayStepsForSelectedDay.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.timeStart ? `${s.timeStart} · ` : ''}
-                          {s.title}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
+                {renderLinkedStepPicker('quiz', 'rounded-2xl')}
 
                 {/* Paid Toggle Switch */}
                 <button
@@ -1379,45 +1506,7 @@ export function ExpenseModal({
               </div>
             )}
 
-            {!hideDaySelector && dayStepsForSelectedDay.length > 0 && (
-              <div>
-                <label
-                  htmlFor="expense-step-input"
-                  className="mb-1 block text-[11px] font-normal uppercase tracking-wider text-[#5F7067]"
-                >
-                  {lang === 'fr'
-                    ? 'Activité associée (optionnel)'
-                    : 'Linked activity (optional)'}
-                </label>
-                <select
-                  id="expense-step-input"
-                  value={linkedStepId}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
-                    setLinkedStepId(nextId);
-                    if (nextId && !title.trim()) {
-                      const picked = dayStepsForSelectedDay.find(
-                        (s) => s.id === nextId
-                      );
-                      if (picked) setTitle(picked.title);
-                    }
-                  }}
-                  className="w-full rounded-xl border border-[#ECE7DE] bg-white px-3 py-2.5 font-normal text-[#143B2B] focus:border-[#143B2B] focus:outline-none"
-                >
-                  <option value="">
-                    {lang === 'fr'
-                      ? 'Aucune (dépense libre)'
-                      : 'None (standalone expense)'}
-                  </option>
-                  {dayStepsForSelectedDay.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.timeStart ? `${s.timeStart} · ` : ''}
-                      {s.title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+            {renderLinkedStepPicker('full', 'rounded-xl')}
 
             <div>
               <label

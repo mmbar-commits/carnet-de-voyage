@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Archive,
   ChevronDown,
   Cloud,
   CloudOff,
@@ -25,6 +26,9 @@ export function Header() {
     authRequired,
     closeActiveTrip,
     canEdit,
+    isArchived,
+    canToggleArchive,
+    setTripArchived,
     previewReadOnly,
     setPreviewReadOnly,
     setAccountModalOpen,
@@ -156,19 +160,44 @@ export function Header() {
           className="border-t border-[#E6D9BE] bg-[#F8F3E9] px-5 py-1.5"
         >
           <div className="mx-auto flex max-w-md items-center justify-between gap-2 text-[11.5px] text-[#83662F]">
-            <span className="inline-flex items-center gap-1.5 font-normal">
-              <Eye className="h-3.5 w-3.5 stroke-[1.6] text-[#B39258]" />
-              <span>{t.auth.readOnlyBanner}</span>
-            </span>
-            {previewReadOnly && (
-              <button
-                type="button"
-                id="exit-readonly-preview-btn"
-                onClick={() => setPreviewReadOnly(false)}
-                className="font-medium text-[#143B2B] underline decoration-[#B39258] underline-offset-2"
-              >
-                {t.auth.exitPreview}
-              </button>
+            {isArchived && !previewReadOnly ? (
+              <>
+                <span className="inline-flex items-center gap-1.5 font-normal">
+                  <Archive className="h-3.5 w-3.5 stroke-[1.6] text-[#B39258]" />
+                  <span>
+                    {lang === 'fr'
+                      ? 'Voyage archivé · Lecture seule'
+                      : 'Archived trip · Read-only'}
+                  </span>
+                </span>
+                {canToggleArchive && (
+                  <button
+                    type="button"
+                    id="unarchive-trip-banner-btn"
+                    onClick={() => setTripArchived(false)}
+                    className="shrink-0 font-medium text-[#143B2B] underline decoration-[#B39258] underline-offset-2"
+                  >
+                    {lang === 'fr' ? 'Réactiver' : 'Unlock'}
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <span className="inline-flex items-center gap-1.5 font-normal">
+                  <Eye className="h-3.5 w-3.5 stroke-[1.6] text-[#B39258]" />
+                  <span>{t.auth.readOnlyBanner}</span>
+                </span>
+                {previewReadOnly && (
+                  <button
+                    type="button"
+                    id="exit-readonly-preview-btn"
+                    onClick={() => setPreviewReadOnly(false)}
+                    className="font-medium text-[#143B2B] underline decoration-[#B39258] underline-offset-2"
+                  >
+                    {t.auth.exitPreview}
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>

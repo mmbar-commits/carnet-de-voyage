@@ -549,6 +549,32 @@ export function migrateTripState(
     flights,
     todos,
     currencies,
+    ...(parsed.archived ? { archived: true } : { archived: undefined }),
+    ...(parsed.tripRecap &&
+    typeof parsed.tripRecap === 'object' &&
+    typeof parsed.tripRecap.headline === 'string' &&
+    typeof parsed.tripRecap.summary === 'string'
+      ? {
+          tripRecap: {
+            headline: parsed.tripRecap.headline,
+            summary: parsed.tripRecap.summary,
+            highlights: Array.isArray(parsed.tripRecap.highlights)
+              ? parsed.tripRecap.highlights.filter(
+                  (h): h is string => typeof h === 'string' && h.trim().length > 0
+                )
+              : [],
+            closingQuote:
+              typeof parsed.tripRecap.closingQuote === 'string'
+                ? parsed.tripRecap.closingQuote
+                : '',
+            generatedAt:
+              typeof parsed.tripRecap.generatedAt === 'string'
+                ? parsed.tripRecap.generatedAt
+                : new Date().toISOString(),
+            language: parsed.tripRecap.language === 'en' ? ('en' as const) : ('fr' as const),
+          },
+        }
+      : { tripRecap: undefined }),
     ...(typeof (parsed as Partial<TripState>).budgetGoalGbp === 'number' &&
     Number.isFinite((parsed as Partial<TripState>).budgetGoalGbp) &&
     ((parsed as Partial<TripState>).budgetGoalGbp ?? 0) > 0

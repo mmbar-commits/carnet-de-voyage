@@ -106,3 +106,26 @@ export function getDefaultDayIdForTrip(
   if (todayMatch) return todayMatch.id;
   return days[0].id;
 }
+
+export type TripTimeStatus = 'ongoing' | 'upcoming' | 'past';
+
+/**
+ * Classifies a trip relative to today's date (YYYY-MM-DD):
+ * - 'past' if endDate is strictly before today
+ * - 'upcoming' if startDate is strictly after today
+ * - 'ongoing' otherwise
+ */
+export function getTripTimeStatus(
+  startDate?: string,
+  endDate?: string,
+  timezone?: string
+): TripTimeStatus {
+  const todayIso = getTodayIsoInTimezone(timezone);
+  if (endDate && /^\d{4}-\d{2}-\d{2}$/.test(endDate) && todayIso > endDate) {
+    return 'past';
+  }
+  if (startDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate) && todayIso < startDate) {
+    return 'upcoming';
+  }
+  return 'ongoing';
+}

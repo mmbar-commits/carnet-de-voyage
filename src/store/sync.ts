@@ -906,6 +906,95 @@ export async function generateAiJournalRemote(
   };
 }
 
+export interface TripRecapDayPayload {
+  dayNumber: number;
+  dateLong: string;
+  dayTitle?: string;
+  steps: string[];
+  memory?: string;
+}
+
+export interface TripRecapRequestPayload {
+  tripTitle: string;
+  destination: string;
+  dateRange: string;
+  recapDays: TripRecapDayPayload[];
+  totalBudgetLabel?: string;
+  people: string[];
+  language: 'fr' | 'en';
+}
+
+export interface TripRecapGeneratedFields {
+  headline: string;
+  summary: string;
+  highlights: string[];
+  closingQuote: string;
+}
+
+export async function generateTripRecapRemote(
+  payload: TripRecapRequestPayload
+): Promise<TripRecapGeneratedFields> {
+  const client = await getSupabaseClient();
+  const isFr = payload.language === 'fr';
+  if (!client) {
+    throw new Error(
+      isFr
+        ? 'Connexion Supabase requise pour la rédaction IA.'
+        : 'Supabase connection is required for AI drafting.'
+    );
+  }
+
+  const { data, error } = await client.functions.invoke<{
+    recap?: Partial<TripRecapGeneratedFields>;
+    error?: string;
+    message?: string;
+  }>('ai-journal', {
+    body: {
+      mode: 'trip_recap',
+      ...payload,
+    },
+  });
+
+  if (error) {
+    let serverMsg = '';
+    const ctx = (error as { context?: Response }).context;
+    if (ctx && typeof ctx.json === 'function') {
+      try {
+        const errBody = (await ctx.json()) as { message?: string; error?: string };
+        serverMsg = errBody.message || errBody.error || '';
+      } catch {
+        // ignore
+      }
+    }
+    if (serverMsg) throw new Error(serverMsg);
+    throw new Error(
+      error.message || (isFr ? 'Erreur lors du bilan IA.' : 'AI recap failed.')
+    );
+  }
+
+  const r = data?.recap;
+  if (!r || (!r.summary && (!Array.isArray(r.highlights) || r.highlights.length === 0))) {
+    throw new Error(
+      data?.message ||
+        (isFr ? 'Réponse IA incomplète. Réessayez.' : 'Incomplete AI response. Please try again.')
+    );
+  }
+
+  return {
+    headline:
+      typeof r.headline === 'string' && r.headline.trim()
+        ? r.headline.trim()
+        : payload.tripTitle,
+    summary: typeof r.summary === 'string' ? r.summary.trim() : '',
+    highlights: Array.isArray(r.highlights)
+      ? r.highlights
+          .filter((h): h is string => typeof h === 'string' && h.trim().length > 0)
+          .map((h) => h.trim())
+      : [],
+    closingQuote: typeof r.closingQuote === 'string' ? r.closingQuote.trim() : '',
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Web Push Subscriptions & Trip Invite Notifications
 // ---------------------------------------------------------------------------

@@ -31,14 +31,26 @@ interface WeatherInput {
   precipProb?: number;
 }
 
+interface RecapDayInput {
+  dayNumber: number;
+  dateLong: string;
+  dayTitle?: string;
+  steps: string[];
+  memory?: string;
+}
+
 interface JournalRequestBody {
+  mode?: 'day' | 'trip_recap';
   tripTitle?: string;
   destination?: string;
+  dateRange?: string;
   dayNumber?: number;
   dateLong?: string;
   dayTitle?: string;
   weather?: WeatherInput | null;
   steps?: StepInput[];
+  recapDays?: RecapDayInput[];
+  totalBudgetLabel?: string;
   people?: string[];
   language?: 'fr' | 'en';
   existingNote?: string;
@@ -53,6 +65,13 @@ interface GeneratedJournal {
   lunch: string;
   afternoon: string;
   logisticsNote: string;
+}
+
+interface GeneratedTripRecap {
+  headline: string;
+  summary: string;
+  highlights: string[];
+  closingQuote: string;
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -212,8 +231,12 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: 'Invalid JSON payload' }, 400);
   }
 
-  if (!Array.isArray(body.steps) || body.steps.length === 0) {
+  const isTripRecap = body.mode === 'trip_recap';
+  if (!isTripRecap && (!Array.isArray(body.steps) || body.steps.length === 0)) {
     return jsonResponse({ error: 'At least one step is required to draft the journal.' }, 400);
+  }
+  if (isTripRecap && (!Array.isArray(body.recapDays) || body.recapDays.length === 0)) {
+    return jsonResponse({ error: 'At least one day is required to draft the trip recap.' }, 400);
   }
 
   const primaryModel = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite').trim();
@@ -228,7 +251,64 @@ Deno.serve(async (req: Request) => {
       'gemini-3.8-flash',
     ])
   ).filter(Boolean);
-  const prompt = buildPrompt(body);
+
+  const buildTripRecapPrompt = (input: JournalRequestBody): string => {
+    const lang = input.language === 'en' ? 'en' : 'fr';
+    const peopleText =
+      Array.isArray(input.people) && input.people.length > 0
+        ? input.people.join(', ')
+        : lang === 'en'
+          ? 'Family'
+          : 'En famille';
+    const daysText = (input.recapDays ?? [])
+      .map((d) => {
+        const lines = [
+          `Day ${d.dayNumber} (${d.dateLong})${d.dayTitle ? ` — ${d.dayTitle}` : ''}`,
+          d.steps.length > 0 ? `  Visited/done: ${d.steps.join(' ; ')}` : '',
+          d.memory ? `  Personal memory: ${d.memory}` : '',
+        ].filter(Boolean);
+        return lines.join('\n');
+      })
+      .join('\n\n');
+
+    if (lang === 'en') {
+      return `You are the warm, refined editorial writer of "Carnet de Voyage", a private family travel journal.
+Write a heartfelt end-of-trip souvenir recap for "${input.tripTitle || ''}" in ${input.destination || ''} (${input.dateRange || ''}).
+Travellers: ${peopleText}
+${input.totalBudgetLabel ? `Total spent: ${input.totalBudgetLabel}` : ''}
+
+Trip days & memories:
+${daysText}
+
+Strict instructions:
+- Write 100% in natural, warm, understated English.
+- Only mention places and moments that actually appear in the provided days and memories. Never invent places.
+- Return ONLY a valid JSON object with exact keys:
+  - "headline": A poetic 4-8 word souvenir title for the whole trip.
+  - "summary": 2 short warm paragraphs (max 110 words total) capturing the spirit and arc of the journey.
+  - "highlights": An array of 4 to 5 concise highlight strings (1 short sentence each, capturing the best moments/places).
+  - "closingQuote": One memorable 1-sentence closing souvenir quote (no surrounding quotation marks).`;
+    }
+
+    return `Tu es la plume éditoriale chaleureuse et raffinée de « Carnet de Voyage », un carnet de voyage familial privé (ton élégant, personnel, jamais cliché).
+Rédige un bilan souvenir de fin de séjour pour « ${input.tripTitle || ''} » à ${input.destination || ''} (${input.dateRange || ''}).
+Voyageurs : ${peopleText}
+${input.totalBudgetLabel ? `Budget total : ${input.totalBudgetLabel}` : ''}
+
+Journées et souvenirs du séjour :
+${daysText}
+
+Consignes strictes :
+- Écris 100 % en français naturel, sensible et soigné.
+- Ne mentionne QUE les lieux et moments réellement présents dans les journées et souvenirs fournis. N'invente aucun lieu.
+- Retourne UNIQUEMENT un objet JSON valide avec ces clés exactes :
+  - "headline" : Un titre souvenir poétique de 4 à 8 mots résumant tout le voyage.
+  - "summary" : 2 courts paragraphes chaleureux (110 mots maximum au total) capturant l'ambiance et le fil du séjour.
+  - "highlights" : Un tableau de 4 à 5 moments forts concis (1 courte phrase chacun, sur les meilleurs lieux ou instants vécus).
+  - "closingQuote" : Une belle phrase souvenir de conclusion (sans guillemets autour).`;
+  };
+
+  const prompt = isTripRecap ? buildTripRecapPrompt(body) : buildPrompt(body);
 
   try {
     const requestBody = JSON.stringify({
@@ -321,6 +401,28 @@ Deno.serve(async (req: Request) => {
       .replace(/^```\s*/i, '')
       .replace(/\s*```$/i, '')
       .trim();
+
+    if (isTripRecap) {
+      const parsedRecap = JSON.parse(cleaned) as Partial<GeneratedTripRecap>;
+      const recap: GeneratedTripRecap = {
+        headline: sanitizeString(parsedRecap.headline, body.tripTitle || ''),
+        summary: sanitizeString(parsedRecap.summary, ''),
+        highlights: Array.isArray(parsedRecap.highlights)
+          ? parsedRecap.highlights
+              .map((h) => sanitizeString(h, ''))
+              .filter((h) => h.length > 0)
+              .slice(0, 6)
+          : [],
+        closingQuote: sanitizeString(parsedRecap.closingQuote, '').replace(
+          /^[«"“]+|[»"”]+$/g,
+          ''
+        ),
+      };
+      if (!recap.summary && recap.highlights.length === 0) {
+        return jsonResponse({ error: 'Incomplete recap output from Gemini' }, 502);
+      }
+      return jsonResponse({ recap, model: usedModel }, 200);
+    }
 
     const parsed = JSON.parse(cleaned) as Partial<GeneratedJournal>;
 

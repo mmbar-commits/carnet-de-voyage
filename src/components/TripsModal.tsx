@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import { Check, KeyRound, Plus, X } from 'lucide-react';
+import { Archive, Check, KeyRound, Plus, X } from 'lucide-react';
 import { UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
-import type { MemberRole } from '../types/trip';
+import type { MemberRole, TripSummary } from '../types/trip';
 import { useModalBackHandler } from '../utils/backNavigation';
+import { getTripTimeStatus } from '../utils/tripDay';
 import { CreateTripWizard } from './CreateTripWizard';
 
 export function TripsModal() {
@@ -98,10 +99,22 @@ export function TripsModal() {
         </div>
 
         {/* Trips list */}
-        <div className="mt-4 space-y-2.5">
-          {trips.map((trip) => {
+        {(() => {
+          const activeTrips: TripSummary[] = [];
+          const pastTrips: TripSummary[] = [];
+          for (const trip of trips) {
+            const status = getTripTimeStatus(trip.startDate, trip.endDate);
+            if (status === 'past' || trip.archived) {
+              pastTrips.push(trip);
+            } else {
+              activeTrips.push(trip);
+            }
+          }
+
+          const renderItem = (trip: TripSummary) => {
             const isActive = trip.id === syncStatus.familyCode;
             const roleLabel = getRoleLabel(trip.role);
+            const status = getTripTimeStatus(trip.startDate, trip.endDate);
             return (
               <button
                 key={trip.id}
@@ -143,6 +156,21 @@ export function TripsModal() {
                     <p className="mt-0.5 truncate text-[11px] font-light text-[#5F7067]">
                       {trip.subtitle || trip.destination}
                     </p>
+                    {(status === 'past' || trip.archived) && (
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                        {status === 'past' && (
+                          <span className="rounded-full bg-[#F2EFE8] px-2 py-0.5 text-[9.5px] font-medium text-[#6B7670]">
+                            {lang === 'fr' ? 'Terminé' : 'Completed'}
+                          </span>
+                        )}
+                        {trip.archived && (
+                          <span className="inline-flex items-center gap-0.5 rounded-full bg-[#F8F3E9] px-2 py-0.5 text-[9.5px] font-medium text-[#83662F]">
+                            <Archive className="h-2.5 w-2.5" />
+                            <span>{lang === 'fr' ? 'Archivé' : 'Archived'}</span>
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -171,8 +199,31 @@ export function TripsModal() {
                 </div>
               </button>
             );
-          })}
-        </div>
+          };
+
+          return (
+            <div className="mt-4 space-y-4">
+              {activeTrips.length > 0 && (
+                <div className="space-y-2">
+                  {pastTrips.length > 0 && (
+                    <p className="px-1 text-[10px] font-medium uppercase tracking-[0.16em] text-[#B39258]">
+                      {lang === 'fr' ? 'En cours & à venir' : 'Ongoing & upcoming'}
+                    </p>
+                  )}
+                  <div className="space-y-2.5">{activeTrips.map(renderItem)}</div>
+                </div>
+              )}
+              {pastTrips.length > 0 && (
+                <div className="space-y-2">
+                  <p className="px-1 text-[10px] font-medium uppercase tracking-[0.16em] text-[#8A9690]">
+                    {lang === 'fr' ? 'Voyages passés' : 'Past trips'}
+                  </p>
+                  <div className="space-y-2.5">{pastTrips.map(renderItem)}</div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* + Nouveau voyage quiz wizard */}
         <div className="mt-4">

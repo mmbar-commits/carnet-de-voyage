@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  BookOpen,
   CalendarDays,
   Check,
   Clock,
@@ -17,9 +18,10 @@ import { getDayLabel, UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
 import type { DayRoute } from '../types/trip';
 import { buildDayRouteFromSteps } from '../utils/dayRouteBuilder';
-import { getDefaultDayIdForTrip } from '../utils/tripDay';
+import { getDefaultDayIdForTrip, getTripTimeStatus } from '../utils/tripDay';
 import { DayRouteMap } from './DayRouteMap';
 import { DaySelector } from './DaySelector';
+import { TripRecapModal } from './TripRecapModal';
 import { WeatherStrip } from './WeatherBadge';
 
 function buildExternalRouteUrl(route: DayRoute): string {
@@ -56,11 +58,13 @@ export function CarnetTab() {
     clearDayAiJournal,
     setActiveTab,
     canEdit,
+    isArchived,
     weatherByDay,
   } = useTrip();
   const [justSaved, setJustSaved] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [recapOpen, setRecapOpen] = useState(false);
 
   useEffect(() => {
     const onTabReclick = (e: Event) => {
@@ -308,9 +312,49 @@ export function CarnetTab() {
   const ofDaysText =
     lang === 'fr' ? `sur ${days.length}` : `of ${days.length}`;
 
+  const isTripPast =
+    getTripTimeStatus(state.meta.startDate, state.meta.endDate, state.meta.timezone) === 'past';
+
   return (
     <section id="tab-panel-carnet" className="space-y-5">
       <DaySelector />
+
+      {/* Bilan & Souvenir du voyage */}
+      <button
+        type="button"
+        id="carnet-open-recap-btn"
+        onClick={() => setRecapOpen(true)}
+        className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition active:scale-[0.99] ${
+          isTripPast || isArchived
+            ? 'border-[#DFD1B5] bg-[#F8F3E9] hover:border-[#B39258]'
+            : 'border-[#ECE7DE] bg-white hover:border-[#B39258]'
+        }`}
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          <span
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+              isTripPast || isArchived
+                ? 'bg-[#143B2B] text-[#D7BD8A]'
+                : 'border border-[#ECE7DE] bg-[#FAF8F4] text-[#B39258]'
+            }`}
+          >
+            <BookOpen className="h-4 w-4 stroke-[1.6]" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[13px] font-medium text-[#143B2B]">
+              {lang === 'fr' ? 'Bilan & Souvenir du voyage' : 'Trip Recap & Souvenir'}
+            </p>
+            <p className="truncate text-[11px] font-light text-[#5F7067]">
+              {lang === 'fr'
+                ? 'Carte globale, chiffres clés, moments forts IA & PDF'
+                : 'Full map, key stats, AI highlights & printable PDF'}
+            </p>
+          </div>
+        </div>
+        <span className="shrink-0 rounded-full bg-[#143B2B] px-2.5 py-1 text-[11px] font-medium text-[#FAF8F4]">
+          {lang === 'fr' ? 'Ouvrir' : 'Open'}
+        </span>
+      </button>
 
       {/* Editorial Journal Page */}
       <article className="ivy-card rounded-3xl px-5 py-6">
@@ -703,6 +747,8 @@ export function CarnetTab() {
           </div>
         </div>
       )}
+
+      <TripRecapModal open={recapOpen} onClose={() => setRecapOpen(false)} />
     </section>
   );
 }

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import {
+  Archive,
   Check,
   ChevronDown,
   ChevronRight,
@@ -19,6 +20,7 @@ import { UI_TEXT } from '../i18n/translations';
 import { requestJoinTripRemote } from '../store/sync';
 import { useTrip } from '../store/TripContext';
 import type { MemberRole, TripSummary } from '../types/trip';
+import { getTripTimeStatus } from '../utils/tripDay';
 import { CreateTripWizard } from './CreateTripWizard';
 
 export function TripsHub() {
@@ -243,22 +245,56 @@ export function TripsHub() {
               ))}
             </div>
           ) : trips.length > 0 ? (
-            <div id="hub-trips-list" className="space-y-3">
-              {trips.map((trip) => {
+            (() => {
+              const activeTrips: TripSummary[] = [];
+              const pastTrips: TripSummary[] = [];
+              for (const trip of trips) {
+                const status = getTripTimeStatus(trip.startDate, trip.endDate);
+                if (status === 'past' || trip.archived) {
+                  pastTrips.push(trip);
+                } else {
+                  activeTrips.push(trip);
+                }
+              }
+
+              const renderTripCard = (trip: TripSummary, isPastSection: boolean) => {
                 const roleLabel = getRoleLabel(trip.role);
                 const { displayTitle, displaySubtitle } = getTripDisplay(trip);
+                const status = getTripTimeStatus(trip.startDate, trip.endDate);
+                const statusBadge =
+                  status === 'past'
+                    ? {
+                        label: lang === 'fr' ? 'Terminé' : 'Completed',
+                        className: 'bg-[#F2EFE8] text-[#6B7670]',
+                      }
+                    : status === 'upcoming'
+                      ? {
+                          label: lang === 'fr' ? 'À venir' : 'Upcoming',
+                          className: 'bg-[#F8F3E9] text-[#8F7038]',
+                        }
+                      : {
+                          label: lang === 'fr' ? 'En cours' : 'Ongoing',
+                          className: 'bg-[#EAF3EE] text-[#143B2B]',
+                        };
+
                 return (
                   <button
                     key={trip.id}
                     id={`hub-trip-card-${trip.id}`}
                     type="button"
                     onClick={() => openTrip(trip.id)}
-                    className="ivy-card group flex w-full items-center justify-between gap-3 rounded-2xl p-4 text-left transition hover:border-[#B39258] hover:shadow-[0_6px_20px_rgba(20,59,43,0.06)] active:scale-[0.99]"
+                    className={`ivy-card group flex w-full items-center justify-between gap-3 rounded-2xl p-4 text-left transition hover:border-[#B39258] hover:shadow-[0_6px_20px_rgba(20,59,43,0.06)] active:scale-[0.99] ${
+                      isPastSection ? 'opacity-90' : ''
+                    }`}
                   >
                     <div className="flex min-w-0 items-center gap-3.5">
                       <div
                         aria-hidden="true"
-                        className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl border border-[#B39258]/70 bg-[#143B2B] text-[#FAF8F4] transition group-hover:border-[#B39258]"
+                        className={`flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl border transition group-hover:border-[#B39258] ${
+                          isPastSection
+                            ? 'border-[#D8CEBC] bg-[#3E554B] text-[#FAF8F4]'
+                            : 'border-[#B39258]/70 bg-[#143B2B] text-[#FAF8F4]'
+                        }`}
                       >
                         <span className="font-editorial text-[11px] font-medium tracking-[0.14em] leading-none">
                           {trip.monogramTop}
@@ -276,6 +312,19 @@ export function TripsHub() {
                         <p className="mt-0.5 truncate text-[12px] font-light text-[#5F7067]">
                           {displaySubtitle}
                         </p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${statusBadge.className}`}
+                          >
+                            {statusBadge.label}
+                          </span>
+                          {trip.archived && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[#E6D9BE] bg-[#F8F3E9] px-2 py-0.5 text-[10px] font-medium text-[#83662F]">
+                              <Archive className="h-2.5 w-2.5 stroke-[1.8]" />
+                              <span>{lang === 'fr' ? 'Archivé' : 'Archived'}</span>
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -297,8 +346,37 @@ export function TripsHub() {
                     </div>
                   </button>
                 );
-              })}
-            </div>
+              };
+
+              return (
+                <div id="hub-trips-list" className="space-y-5">
+                  {activeTrips.length > 0 && (
+                    <div className="space-y-2.5">
+                      {pastTrips.length > 0 && (
+                        <p className="px-1 text-[10.5px] font-medium uppercase tracking-[0.16em] text-[#B39258]">
+                          {lang === 'fr' ? 'En cours & à venir' : 'Ongoing & upcoming'} ·{' '}
+                          {activeTrips.length}
+                        </p>
+                      )}
+                      <div className="space-y-3">
+                        {activeTrips.map((trip) => renderTripCard(trip, false))}
+                      </div>
+                    </div>
+                  )}
+
+                  {pastTrips.length > 0 && (
+                    <div className="space-y-2.5">
+                      <p className="px-1 text-[10.5px] font-medium uppercase tracking-[0.16em] text-[#8A9690]">
+                        {lang === 'fr' ? 'Voyages passés' : 'Past trips'} · {pastTrips.length}
+                      </p>
+                      <div className="space-y-3">
+                        {pastTrips.map((trip) => renderTripCard(trip, true))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()
           ) : (
             <div
               id="hub-empty-state"

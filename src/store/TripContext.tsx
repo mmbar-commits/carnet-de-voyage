@@ -85,6 +85,7 @@ import {
   deleteTripRemote,
   fetchMyTripsCatalog,
   generateAiJournalRemote,
+  generateTripRecapRemote,
   generateTripSetupRemote,
   getCurrentAuthUser,
   inviteOrUpdateMember,
@@ -235,9 +236,12 @@ interface TripContextValue {
   canEdit: boolean;
   canManageMembers: boolean;
   canViewBudget: boolean;
+  isArchived: boolean;
+  canToggleArchive: boolean;
   previewReadOnly: boolean;
   setPreviewReadOnly: (enabled: boolean) => void;
   setHideBudgetForViewers: (hide: boolean) => void;
+  setTripArchived: (archived: boolean) => void;
   accountModalOpen: boolean;
   setAccountModalOpen: (open: boolean) => void;
   passwordRecoveryMode: boolean;
@@ -285,6 +289,8 @@ interface TripContextValue {
   updateMemory: (dayId: string, note: string) => void;
   generateDayJournal: (dayId: string) => Promise<{ ok: boolean; error?: string }>;
   clearDayAiJournal: (dayId: string) => void;
+  generateTripRecap: () => Promise<{ ok: boolean; error?: string }>;
+  clearTripRecap: () => void;
 
   // Budget, Voyageurs & Moyens de paiement
   toggleExpensePaid: (expenseId: string) => void;
@@ -445,9 +451,11 @@ export function TripProvider({ children }: { children: ReactNode }) {
   const [passwordRecoveryMode, setPasswordRecoveryMode] = useState<boolean>(false);
 
   const isActualReadOnly = tripRole === 'viewer' || tripRole === 'none';
-  const canEdit = !isActualReadOnly && !previewReadOnly;
+  const isArchived = Boolean(state.archived);
+  const canToggleArchive = !isActualReadOnly && !previewReadOnly;
+  const canEdit = !isActualReadOnly && !previewReadOnly && !isArchived;
   const canManageMembers = tripRole === 'admin' && !previewReadOnly;
-  const canViewBudget = canEdit || !state.hideBudgetForViewers;
+  const canViewBudget = !isActualReadOnly && !previewReadOnly || !state.hideBudgetForViewers;
 
   const applyingRemoteRef = useRef(false);
   const pushTimeoutRef = useRef<number | null>(null);
@@ -455,6 +463,8 @@ export function TripProvider({ children }: { children: ReactNode }) {
   bundleRef.current = tripBundle;
   const canEditRef = useRef(canEdit);
   canEditRef.current = canEdit;
+  const canToggleArchiveRef = useRef(canToggleArchive);
+  canToggleArchiveRef.current = canToggleArchive;
   const authUserRef = useRef(authUser);
   authUserRef.current = authUser;
   const remoteMyTripsRef = useRef(remoteMyTrips);
@@ -502,7 +512,8 @@ export function TripProvider({ children }: { children: ReactNode }) {
         existing.monogramBottom === summary.monogramBottom &&
         existing.startDate === summary.startDate &&
         existing.endDate === summary.endDate &&
-        existing.role === summary.role
+        existing.role === summary.role &&
+        Boolean(existing.archived) === Boolean(summary.archived)
       ) {
         return prev;
       }
@@ -1965,6 +1976,32 @@ export function TripProvider({ children }: { children: ReactNode }) {
     [mutate]
   );
 
+  const setTripArchived = useCallback(
+    (archived: boolean) => {
+      if (!canToggleArchiveRef.current) return;
+      const code = bundleRef.current.code;
+      if (!code) return;
+      const nextState: TripState = {
+        ...bundleRef.current.state,
+        archived: archived ? true : undefined,
+        version: STATE_VERSION,
+        updatedAt: new Date().toISOString(),
+      };
+      setTripBundle({ code, state: nextState });
+      if (authRequired && authUserRef.current) {
+        saveUserTripState(authUserRef.current.id, code, nextState);
+      } else {
+        saveTripStateForCode(code, nextState);
+      }
+      if (isSupabaseConfigured()) {
+        void pushRemoteState(code, nextState).catch(() => {
+          // ignore network error; state is persisted locally
+        });
+      }
+    },
+    [authRequired]
+  );
+
   const signIn = useCallback(async (email: string, password: string) => {
     const res = await signInWithPassword(email, password);
     if (res.error) return { ok: false, error: res.error };
@@ -2882,6 +2919,117 @@ export function TripProvider({ children }: { children: ReactNode }) {
     },
     [days, mutate, notifyTripChange]
   );
+
+  const generateTripRecap = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+    if (!canToggleArchiveRef.current) {
+      return {
+        ok: false,
+        error: lang === 'fr' ? 'Mode lecture seule.' : 'Read-only mode.',
+      };
+    }
+    const currentState = bundleRef.current.state;
+    const code = bundleRef.current.code;
+    if (!code || days.length === 0) {
+      return { ok: false, error: lang === 'fr' ? 'Aucune journée.' : 'No days found.' };
+    }
+
+    const recapDays = days.map((d) => {
+      const dSteps = currentState.steps
+        .filter((s) => s.dayId === d.id && s.kind !== 'transport')
+        .sort((a, b) => a.order - b.order);
+      const doneSteps = dSteps.filter((s) => s.done);
+      const chosenSteps = doneSteps.length > 0 ? doneSteps : dSteps;
+      const dl = getDayLabel(d, lang);
+      return {
+        dayNumber: d.dayNumber,
+        dateLong: dl.dateLong,
+        dayTitle: d.title,
+        steps: chosenSteps.map((s) =>
+          s.location ? `${s.title} (${s.location})` : s.title
+        ),
+        memory: currentState.memories[d.id]?.note?.trim() || undefined,
+      };
+    });
+
+    const totalSpent = currentState.expenses.reduce(
+      (sum, e) => sum + (Number.isFinite(e.amountGbp) ? e.amountGbp : 0),
+      0
+    );
+    const totalBudgetLabel =
+      totalSpent > 0
+        ? `${totalSpent.toFixed(0)} ${currentState.currencies.tripCurrency}`
+        : undefined;
+
+    try {
+      const generated = await generateTripRecapRemote({
+        tripTitle: currentState.meta.title,
+        destination: currentState.meta.destination,
+        dateRange:
+          currentState.meta.subtitle ||
+          `${currentState.meta.startDate} – ${currentState.meta.endDate}`,
+        recapDays,
+        totalBudgetLabel,
+        people: formatTravelersForAi(
+          currentState.people,
+          currentState.travelerAges,
+          lang
+        ),
+        language: lang,
+      });
+
+      const nextState: TripState = {
+        ...bundleRef.current.state,
+        tripRecap: {
+          ...generated,
+          generatedAt: new Date().toISOString(),
+          language: lang,
+        },
+        version: STATE_VERSION,
+        updatedAt: new Date().toISOString(),
+      };
+      setTripBundle({ code, state: nextState });
+      if (authRequired && authUserRef.current) {
+        saveUserTripState(authUserRef.current.id, code, nextState);
+      } else {
+        saveTripStateForCode(code, nextState);
+      }
+      if (isSupabaseConfigured()) {
+        void pushRemoteState(code, nextState).catch(() => {});
+      }
+      return { ok: true };
+    } catch (err: unknown) {
+      return {
+        ok: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : lang === 'fr'
+              ? 'Impossible de générer le bilan IA.'
+              : 'Unable to generate AI recap.',
+      };
+    }
+  }, [authRequired, days, lang]);
+
+  const clearTripRecap = useCallback(() => {
+    if (!canToggleArchiveRef.current) return;
+    const code = bundleRef.current.code;
+    if (!code || !bundleRef.current.state.tripRecap) return;
+    const nextState: TripState = {
+      ...bundleRef.current.state,
+      tripRecap: undefined,
+      version: STATE_VERSION,
+      updatedAt: new Date().toISOString(),
+    };
+    setTripBundle({ code, state: nextState });
+    if (authRequired && authUserRef.current) {
+      saveUserTripState(authUserRef.current.id, code, nextState);
+    } else {
+      saveTripStateForCode(code, nextState);
+    }
+    if (isSupabaseConfigured()) {
+      void pushRemoteState(code, nextState).catch(() => {});
+    }
+  }, [authRequired]);
 
   const toggleExpensePaid = useCallback(
     (expenseId: string) => {
@@ -4417,9 +4565,12 @@ export function TripProvider({ children }: { children: ReactNode }) {
       canEdit,
       canManageMembers,
       canViewBudget,
+      isArchived,
+      canToggleArchive,
       previewReadOnly,
       setPreviewReadOnly,
       setHideBudgetForViewers,
+      setTripArchived,
       accountModalOpen,
       setAccountModalOpen,
       passwordRecoveryMode,
@@ -4451,6 +4602,8 @@ export function TripProvider({ children }: { children: ReactNode }) {
       updateMemory,
       generateDayJournal,
       clearDayAiJournal,
+      generateTripRecap,
+      clearTripRecap,
       toggleExpensePaid,
       addExpense,
       updateExpense,
@@ -4529,8 +4682,11 @@ export function TripProvider({ children }: { children: ReactNode }) {
       canEdit,
       canManageMembers,
       canViewBudget,
+      isArchived,
+      canToggleArchive,
       previewReadOnly,
       setHideBudgetForViewers,
+      setTripArchived,
       accountModalOpen,
       passwordRecoveryMode,
       dismissPasswordRecovery,
@@ -4561,6 +4717,8 @@ export function TripProvider({ children }: { children: ReactNode }) {
       updateMemory,
       generateDayJournal,
       clearDayAiJournal,
+      generateTripRecap,
+      clearTripRecap,
       toggleExpensePaid,
       addExpense,
       updateExpense,

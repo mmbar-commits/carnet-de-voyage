@@ -317,6 +317,16 @@ export interface TripSummary {
   startDate: string;
   endDate: string;
   role?: MemberRole;
+  archived?: boolean;
+}
+
+export interface TripRecapEntry {
+  headline: string;
+  summary: string;
+  highlights: string[];
+  closingQuote: string;
+  generatedAt: string;
+  language: Language;
 }
 
 export type GroceryCategory =
@@ -341,6 +351,7 @@ export interface TripState {
   steps: TripStep[];
   memories: Record<string, JournalMemory>;
   aiJournals?: Record<string, AiJournalEntry>;
+  tripRecap?: TripRecapEntry;
   expenses: Expense[];
   checklist: ChecklistItem[];
   groceries?: GroceryItem[];
@@ -356,4 +367,5 @@ export interface TripState {
   flights?: TripFlight[];
   todos?: TripTodoItem[];
   hideBudgetForViewers?: boolean;
+  archived?: boolean;
 }

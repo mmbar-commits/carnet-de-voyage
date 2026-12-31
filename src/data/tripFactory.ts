@@ -701,5 +701,6 @@ export function buildTripSummary(
     startDate: state.meta.startDate,
     endDate: state.meta.endDate,
     ...(role ? { role } : {}),
+    ...(state.archived ? { archived: true } : {}),
   };
 }

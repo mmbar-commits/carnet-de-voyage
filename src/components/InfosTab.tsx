@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Archive,
   Award,
   Bell,
+  BookOpen,
   CalendarDays,
   Check,
   CheckSquare,
@@ -51,6 +53,7 @@ import { buildTripDays } from '../data/tripFactory';
 import { UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
 import { FlightsCard } from './FlightsCard';
+import { TripRecapModal } from './TripRecapModal';
 import {
   getExistingPushSubscription,
   getNotificationPermission,
@@ -157,6 +160,9 @@ export function InfosTab() {
     tripMembers,
     membersSqlReady,
     canEdit,
+    isArchived,
+    canToggleArchive,
+    setTripArchived,
     previewReadOnly,
     setPreviewReadOnly,
     setHideBudgetForViewers,
@@ -196,6 +202,7 @@ export function InfosTab() {
   } = useTrip();
 
   const t = UI_TEXT[lang];
+  const [recapOpen, setRecapOpen] = useState(false);
   const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
   const isLondon = Boolean(state.meta.isLondonDefault);
 
@@ -3043,6 +3050,58 @@ export function InfosTab() {
           </article>
         )}
 
+        {/* 4bis. Souvenir, PDF & Archive */}
+        <article className="ivy-card space-y-3 rounded-2xl p-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <BookOpen className="h-4 w-4 stroke-[1.5] text-[#B39258]" />
+              <h3 className="font-editorial text-[21px] font-normal text-[#143B2B]">
+                {lang === 'fr' ? 'Souvenir & Archive' : 'Souvenir & Archive'}
+              </h3>
+            </div>
+            <button
+              type="button"
+              id="infos-open-recap-btn"
+              onClick={() => setRecapOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#143B2B] px-3 py-1.5 text-[11.5px] font-medium text-[#FAF8F4] transition hover:bg-[#1E543E]"
+            >
+              <span>{lang === 'fr' ? 'Bilan & PDF' : 'Recap & PDF'}</span>
+            </button>
+          </div>
+
+          {canToggleArchive && (
+            <div className="flex items-center justify-between gap-3 border-t border-[#F2EDE4] pt-3">
+              <div className="min-w-0">
+                <p className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#143B2B]">
+                  <Archive className="h-3.5 w-3.5 text-[#B39258]" />
+                  <span>
+                    {lang === 'fr'
+                      ? 'Mode Archive (lecture seule)'
+                      : 'Archive mode (read-only)'}
+                  </span>
+                </p>
+                <p className="mt-0.5 text-[11.5px] font-light text-[#5F7067]">
+                  {lang === 'fr'
+                    ? 'Verrouille le séjour en mode souvenir pour éviter toute modification accidentelle.'
+                    : 'Locks the trip in souvenir mode to prevent accidental changes.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                id="infos-archive-toggle-btn"
+                onClick={() => setTripArchived(!isArchived)}
+                className={`shrink-0 rounded-full px-3 py-1.5 text-[11.5px] font-medium transition ${
+                  isArchived
+                    ? 'bg-[#143B2B] text-[#FAF8F4]'
+                    : 'border border-[#ECE7DE] bg-[#FAF8F4] text-[#5F7067] hover:border-[#B39258]'
+                }`}
+              >
+                {isArchived ? 'ON' : 'OFF'}
+              </button>
+            </div>
+          )}
+        </article>
+
         {/* 5. Sauvegarde (Admin uniquement) */}
         {canEdit && (tripRole === 'admin' || tripRole === 'unclaimed') && (
           <article className="ivy-card overflow-hidden rounded-2xl">
@@ -3788,6 +3847,8 @@ export function InfosTab() {
           </article>
         )}
       </div>
+
+      <TripRecapModal open={recapOpen} onClose={() => setRecapOpen(false)} />
     </section>
   );
 }

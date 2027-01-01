@@ -367,5 +367,6 @@ export interface TripState {
   flights?: TripFlight[];
   todos?: TripTodoItem[];
   hideBudgetForViewers?: boolean;
+  hiddenBudgetEmails?: string[];
   archived?: boolean;
 }

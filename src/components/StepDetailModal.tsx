@@ -104,6 +104,7 @@ export function StepDetailModal({
     days,
     state,
     canEdit,
+    canViewBudget,
     addStepExpense,
     updateStepExpense,
     deleteStepExpense,
@@ -452,6 +453,7 @@ export function StepDetailModal({
           )}
 
           {/* Expenses section */}
+          {canViewBudget && (
           <div className="rounded-2xl border border-[#ECE7DE] bg-white px-3.5 py-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-medium uppercase tracking-wider text-[#8F7038]">
@@ -579,6 +581,7 @@ export function StepDetailModal({
               />
             )}
           </div>
+          )}
 
           {/* Reorder / Move day controls (editors) */}
           {canEdit && (

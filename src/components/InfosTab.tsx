@@ -16,6 +16,7 @@ import {
   Download,
   ExternalLink,
   Eye,
+  EyeOff,
   FileText,
   Globe,
   Home,
@@ -166,6 +167,7 @@ export function InfosTab() {
     previewReadOnly,
     setPreviewReadOnly,
     setHideBudgetForViewers,
+    setMemberBudgetHidden,
     setAccountModalOpen,
     signOut,
     claimCurrentTrip,
@@ -2857,11 +2859,59 @@ export function InfosTab() {
                                   <p className="truncate text-[12.5px] font-normal text-[#143B2B]">
                                     {member.email}
                                   </p>
-                                  <p className="text-[10.5px] font-light text-[#5F7067]">
-                                    {member.userId
-                                      ? t.auth.activeStatus
-                                      : t.auth.pendingStatus}
-                                  </p>
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                                    <p className="text-[10.5px] font-light text-[#5F7067]">
+                                      {member.userId
+                                        ? t.auth.activeStatus
+                                        : t.auth.pendingStatus}
+                                    </p>
+                                    {member.role !== 'admin' && (() => {
+                                      const emailNorm = member.email.trim().toLowerCase();
+                                      const budgetHidden =
+                                        (state.hiddenBudgetEmails ?? []).some(
+                                          (e) => e.trim().toLowerCase() === emailNorm
+                                        ) ||
+                                        (member.role === 'viewer' &&
+                                          Boolean(state.hideBudgetForViewers));
+                                      return (
+                                        <button
+                                          type="button"
+                                          id={`member-budget-toggle-${member.id}`}
+                                          onClick={() =>
+                                            setMemberBudgetHidden(
+                                              member.email,
+                                              !budgetHidden
+                                            )
+                                          }
+                                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
+                                            budgetHidden
+                                              ? 'border-[#7C2D36]/25 bg-[#FCF5F5] text-[#7C2D36]'
+                                              : 'border-[#ECE7DE] bg-white text-[#5F7067] hover:border-[#B39258] hover:text-[#143B2B]'
+                                          }`}
+                                        >
+                                          {budgetHidden ? (
+                                            <>
+                                              <EyeOff className="h-2.5 w-2.5 stroke-[1.8]" />
+                                              <span>
+                                                {lang === 'fr'
+                                                  ? 'Budget masqué'
+                                                  : 'Budget hidden'}
+                                              </span>
+                                            </>
+                                          ) : (
+                                            <>
+                                              <Eye className="h-2.5 w-2.5 stroke-[1.7] text-[#B39258]" />
+                                              <span>
+                                                {lang === 'fr'
+                                                  ? 'Budget visible'
+                                                  : 'Budget visible'}
+                                              </span>
+                                            </>
+                                          )}
+                                        </button>
+                                      );
+                                    })()}
+                                  </div>
                                 </div>
 
                                 <div className="flex shrink-0 items-center gap-1.5">

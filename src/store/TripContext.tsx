@@ -241,6 +241,7 @@ interface TripContextValue {
   previewReadOnly: boolean;
   setPreviewReadOnly: (enabled: boolean) => void;
   setHideBudgetForViewers: (hide: boolean) => void;
+  setMemberBudgetHidden: (email: string, hidden: boolean) => void;
   setTripArchived: (archived: boolean) => void;
   accountModalOpen: boolean;
   setAccountModalOpen: (open: boolean) => void;
@@ -455,7 +456,19 @@ export function TripProvider({ children }: { children: ReactNode }) {
   const canToggleArchive = !isActualReadOnly && !previewReadOnly;
   const canEdit = !isActualReadOnly && !previewReadOnly && !isArchived;
   const canManageMembers = tripRole === 'admin' && !previewReadOnly;
-  const canViewBudget = !isActualReadOnly && !previewReadOnly || !state.hideBudgetForViewers;
+  const currentUserEmailNorm = authUser?.email?.trim().toLowerCase() ?? '';
+  const isHiddenByEmail =
+    tripRole !== 'admin' &&
+    tripRole !== 'unclaimed' &&
+    Boolean(currentUserEmailNorm) &&
+    (state.hiddenBudgetEmails ?? []).some(
+      (e) => e.trim().toLowerCase() === currentUserEmailNorm
+    );
+  const canViewBudget = previewReadOnly
+    ? !state.hideBudgetForViewers
+    : tripRole === 'admin' || tripRole === 'unclaimed'
+      ? true
+      : !isHiddenByEmail && !(tripRole === 'viewer' && Boolean(state.hideBudgetForViewers));
 
   const applyingRemoteRef = useRef(false);
   const pushTimeoutRef = useRef<number | null>(null);
@@ -1971,9 +1984,69 @@ export function TripProvider({ children }: { children: ReactNode }) {
 
   const setHideBudgetForViewers = useCallback(
     (hide: boolean) => {
-      mutate((prev) => ({ ...prev, hideBudgetForViewers: hide }));
+      mutate((prev) => {
+        const viewerEmails = new Set(
+          tripMembers
+            .filter((m) => m.role === 'viewer')
+            .map((m) => m.email.trim().toLowerCase())
+        );
+        const existing = new Set(
+          (prev.hiddenBudgetEmails ?? []).map((e) => e.trim().toLowerCase())
+        );
+        if (hide) {
+          for (const ve of viewerEmails) existing.add(ve);
+        } else {
+          for (const ve of viewerEmails) existing.delete(ve);
+        }
+        const nextList = Array.from(existing);
+        return {
+          ...prev,
+          hideBudgetForViewers: hide,
+          hiddenBudgetEmails: nextList.length > 0 ? nextList : undefined,
+        };
+      });
     },
-    [mutate]
+    [mutate, tripMembers]
+  );
+
+  const setMemberBudgetHidden = useCallback(
+    (email: string, hidden: boolean) => {
+      const normalized = email.trim().toLowerCase();
+      if (!normalized) return;
+      mutate((prev) => {
+        const nextSet = new Set(
+          (prev.hiddenBudgetEmails ?? []).map((e) => e.trim().toLowerCase())
+        );
+        let nextHideForViewers = Boolean(prev.hideBudgetForViewers);
+
+        if (hidden) {
+          nextSet.add(normalized);
+        } else {
+          const targetMember = tripMembers.find(
+            (m) => m.email.trim().toLowerCase() === normalized
+          );
+          if (nextHideForViewers && targetMember?.role === 'viewer') {
+            // Materialize all other viewers into hiddenBudgetEmails before disabling the global viewer flag
+            for (const m of tripMembers) {
+              if (m.role === 'viewer') {
+                const em = m.email.trim().toLowerCase();
+                if (em !== normalized) nextSet.add(em);
+              }
+            }
+            nextHideForViewers = false;
+          }
+          nextSet.delete(normalized);
+        }
+
+        const nextList = Array.from(nextSet);
+        return {
+          ...prev,
+          hideBudgetForViewers: nextHideForViewers,
+          hiddenBudgetEmails: nextList.length > 0 ? nextList : undefined,
+        };
+      });
+    },
+    [mutate, tripMembers]
   );
 
   const setTripArchived = useCallback(
@@ -4570,6 +4643,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
       previewReadOnly,
       setPreviewReadOnly,
       setHideBudgetForViewers,
+      setMemberBudgetHidden,
       setTripArchived,
       accountModalOpen,
       setAccountModalOpen,
@@ -4686,6 +4760,7 @@ export function TripProvider({ children }: { children: ReactNode }) {
       canToggleArchive,
       previewReadOnly,
       setHideBudgetForViewers,
+      setMemberBudgetHidden,
       setTripArchived,
       accountModalOpen,
       passwordRecoveryMode,

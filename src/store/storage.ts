@@ -549,6 +549,17 @@ export function migrateTripState(
     flights,
     todos,
     currencies,
+    ...(Array.isArray(parsed.hiddenBudgetEmails) && parsed.hiddenBudgetEmails.length > 0
+      ? {
+          hiddenBudgetEmails: Array.from(
+            new Set(
+              parsed.hiddenBudgetEmails
+                .filter((e): e is string => typeof e === 'string' && e.trim().length > 0)
+                .map((e) => e.trim().toLowerCase())
+            )
+          ),
+        }
+      : { hiddenBudgetEmails: undefined }),
     ...(parsed.archived ? { archived: true } : { archived: undefined }),
     ...(parsed.tripRecap &&
     typeof parsed.tripRecap === 'object' &&

@@ -1417,26 +1417,26 @@ export function ExpenseModal({
                     {t.save}
                     {formattedActiveAmount ? ` · ${formattedActiveAmount}` : ''}
                   </p>
-                  <div className="grid grid-cols-2 overflow-hidden rounded-2xl shadow-xs">
-                    <button
-                      id="save-expense-submit"
-                      type="button"
-                      disabled={!title.trim() || !hasValidAmount}
-                      onClick={() => commitSave(true)}
-                      className="flex items-center justify-center gap-1.5 bg-[#143B2B] py-3.5 text-[14px] font-medium text-[#FAF8F4] transition active:opacity-90 disabled:opacity-40"
-                    >
-                      <Check className="h-4 w-4 stroke-[2.2]" />
-                      <span>{lang === 'fr' ? 'Déjà payé' : 'Already paid'}</span>
-                    </button>
+                  <div className="grid grid-cols-2 gap-2.5">
                     <button
                       id="save-expense-unpaid-submit"
                       type="button"
                       disabled={!title.trim() || !hasValidAmount}
                       onClick={() => commitSave(false)}
-                      className="flex items-center justify-center gap-1.5 border-l border-white/20 bg-[#B39258] py-3.5 text-[14px] font-medium text-white transition active:opacity-90 disabled:opacity-40"
+                      className="flex items-center justify-center gap-1.5 rounded-2xl bg-[#B39258] py-3.5 text-[14px] font-medium text-white shadow-xs transition active:scale-[0.99] disabled:opacity-40"
                     >
                       <Clock className="h-4 w-4 stroke-[1.9]" />
                       <span>{lang === 'fr' ? 'À payer' : 'To pay'}</span>
+                    </button>
+                    <button
+                      id="save-expense-submit"
+                      type="button"
+                      disabled={!title.trim() || !hasValidAmount}
+                      onClick={() => commitSave(true)}
+                      className="flex items-center justify-center gap-1.5 rounded-2xl bg-[#143B2B] py-3.5 text-[14px] font-medium text-[#FAF8F4] shadow-xs transition active:scale-[0.99] disabled:opacity-40"
+                    >
+                      <Check className="h-4 w-4 stroke-[2.2]" />
+                      <span>{lang === 'fr' ? 'Déjà payé' : 'Already paid'}</span>
                     </button>
                   </div>
                 </div>

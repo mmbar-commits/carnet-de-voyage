@@ -40,7 +40,7 @@ interface RecapDayInput {
 }
 
 interface JournalRequestBody {
-  mode?: 'day' | 'trip_recap';
+  mode?: 'day' | 'trip_recap' | 'video_storyboard';
   tripTitle?: string;
   destination?: string;
   dateRange?: string;
@@ -72,6 +72,14 @@ interface GeneratedTripRecap {
   summary: string;
   highlights: string[];
   closingQuote: string;
+}
+
+interface GeneratedStoryboardScene {
+  dayNumber: number;
+  dayLabel: string;
+  title: string;
+  caption: string;
+  mediaHint: 'photo' | 'video';
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -232,11 +240,12 @@ Deno.serve(async (req: Request) => {
   }
 
   const isTripRecap = body.mode === 'trip_recap';
-  if (!isTripRecap && (!Array.isArray(body.steps) || body.steps.length === 0)) {
+  const isVideoStoryboard = body.mode === 'video_storyboard';
+  if (!isTripRecap && !isVideoStoryboard && (!Array.isArray(body.steps) || body.steps.length === 0)) {
     return jsonResponse({ error: 'At least one step is required to draft the journal.' }, 400);
   }
-  if (isTripRecap && (!Array.isArray(body.recapDays) || body.recapDays.length === 0)) {
-    return jsonResponse({ error: 'At least one day is required to draft the trip recap.' }, 400);
+  if ((isTripRecap || isVideoStoryboard) && (!Array.isArray(body.recapDays) || body.recapDays.length === 0)) {
+    return jsonResponse({ error: 'At least one day is required.' }, 400);
   }
 
   const primaryModel = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite').trim();
@@ -308,7 +317,65 @@ Consignes strictes :
   - "closingQuote" : Une belle phrase souvenir de conclusion (sans guillemets autour).`;
   };
 
-  const prompt = isTripRecap ? buildTripRecapPrompt(body) : buildPrompt(body);
+  const buildVideoStoryboardPrompt = (input: JournalRequestBody): string => {
+    const lang = input.language === 'en' ? 'en' : 'fr';
+    const peopleText =
+      Array.isArray(input.people) && input.people.length > 0
+        ? input.people.join(', ')
+        : lang === 'en'
+          ? 'Family'
+          : 'En famille';
+    const daysText = (input.recapDays ?? [])
+      .map((d) => {
+        const lines = [
+          `Day ${d.dayNumber} (${d.dateLong})${d.dayTitle ? ` — ${d.dayTitle}` : ''}`,
+          d.steps.length > 0 ? `  Visited/done: ${d.steps.join(' ; ')}` : '',
+          d.memory ? `  Personal memory: ${d.memory}` : '',
+        ].filter(Boolean);
+        return lines.join('\n');
+      })
+      .join('\n\n');
+
+    if (lang === 'en') {
+      return `You are the creative director of "Carnet de Voyage", crafting a 45-second family souvenir video storyboard for "${input.tripTitle || ''}" in ${input.destination || ''} (${input.dateRange || ''}).
+Travellers: ${peopleText}
+
+Trip days & memories:
+${daysText}
+
+Strict instructions:
+- Select 6 to 8 chronological key moments spread across the trip so the family can attach a matching photo or short video clip to each scene.
+- Only reference real places/moments from the provided trip days and memories. Never invent places.
+- Return ONLY a valid JSON object with key "scenes", an array of 6 to 8 objects, each with:
+  - "dayNumber": integer day number
+  - "dayLabel": short label like "Day 3 · Dec 24"
+  - "title": crisp 2-5 word scene title (e.g. "Natural History Museum")
+  - "caption": warm 1-sentence subtitle (max 12 words) to overlay on the video
+  - "mediaHint": either "photo" or "video" (suggest "video" for lively/action moments, "photo" for landmarks/portraits)`;
+    }
+
+    return `Tu es le directeur artistique de « Carnet de Voyage » et tu prépares le storyboard d'une vidéo souvenir familiale de 45 secondes pour « ${input.tripTitle || ''} » à ${input.destination || ''} (${input.dateRange || ''}).
+Voyageurs : ${peopleText}
+
+Journées et souvenirs du séjour :
+${daysText}
+
+Consignes strictes :
+- Sélectionne 6 à 8 moments forts chronologiques répartis sur le séjour afin que la famille puisse associer une photo ou un court clip vidéo à chaque scène.
+- Ne mentionne QUE des lieux et moments réellement présents dans les données fournies. N'invente aucun lieu.
+- Retourne UNIQUEMENT un objet JSON valide avec la clé "scenes", un tableau de 6 à 8 objets contenant chacun :
+  - "dayNumber" : numéro entier du jour
+  - "dayLabel" : libellé court (ex. "J3 · 24 déc.")
+  - "title" : titre court de 2 à 5 mots (ex. "Natural History Museum")
+  - "caption" : courte légende souvenir (12 mots max) à afficher sur la vidéo
+  - "mediaHint" : "photo" ou "video" (suggère "video" pour les moments animés, "photo" pour les lieux/portraits)`;
+  };
+
+  const prompt = isVideoStoryboard
+    ? buildVideoStoryboardPrompt(body)
+    : isTripRecap
+      ? buildTripRecapPrompt(body)
+      : buildPrompt(body);
 
   try {
     const requestBody = JSON.stringify({
@@ -401,6 +468,32 @@ Consignes strictes :
       .replace(/^```\s*/i, '')
       .replace(/\s*```$/i, '')
       .trim();
+
+    if (isVideoStoryboard) {
+      const parsedBoard = JSON.parse(cleaned) as { scenes?: Partial<GeneratedStoryboardScene>[] };
+      const scenes: GeneratedStoryboardScene[] = Array.isArray(parsedBoard.scenes)
+        ? parsedBoard.scenes
+            .map((sc, idx) => ({
+              dayNumber:
+                typeof sc.dayNumber === 'number' && Number.isFinite(sc.dayNumber)
+                  ? Math.max(1, Math.round(sc.dayNumber))
+                  : idx + 1,
+              dayLabel: sanitizeString(
+                sc.dayLabel,
+                body.language === 'en' ? `Day ${idx + 1}` : `J${idx + 1}`
+              ),
+              title: sanitizeString(sc.title, ''),
+              caption: sanitizeString(sc.caption, ''),
+              mediaHint: sc.mediaHint === 'video' ? ('video' as const) : ('photo' as const),
+            }))
+            .filter((sc) => sc.title.length > 0)
+            .slice(0, 10)
+        : [];
+      if (scenes.length === 0) {
+        return jsonResponse({ error: 'Incomplete storyboard output from Gemini' }, 502);
+      }
+      return jsonResponse({ scenes, model: usedModel }, 200);
+    }
 
     if (isTripRecap) {
       const parsedRecap = JSON.parse(cleaned) as Partial<GeneratedTripRecap>;

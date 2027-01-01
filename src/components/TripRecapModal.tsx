@@ -6,6 +6,7 @@ import {
   Archive,
   Bookmark,
   Check,
+  Film,
   Loader2,
   MapPin,
   Printer,
@@ -21,6 +22,7 @@ import type { ExpenseCategory } from '../types/trip';
 import { useModalBackHandler } from '../utils/backNavigation';
 import { buildDayRouteFromSteps } from '../utils/dayRouteBuilder';
 import { triggerPrintableTripBook } from '../utils/tripPrintExport';
+import { SouvenirVideoModal } from './SouvenirVideoModal';
 
 interface TripRecapModalProps {
   open: boolean;
@@ -140,7 +142,9 @@ export function TripRecapModal({ open, onClose }: TripRecapModalProps) {
     clearTripRecap,
   } = useTrip();
 
-  useModalBackHandler(open, onClose);
+  const [videoModalOpen, setVideoModalOpen] = useState(false);
+
+  useModalBackHandler(open && !videoModalOpen, onClose);
 
   const isFr = lang === 'fr';
   const locale = isFr ? 'fr-FR' : 'en-GB';
@@ -397,6 +401,33 @@ export function TripRecapModal({ open, onClose }: TripRecapModalProps) {
             )}
           </div>
 
+          {/* Souvenir Video Studio Entry Card */}
+          <button
+            type="button"
+            id="trip-recap-video-btn"
+            onClick={() => setVideoModalOpen(true)}
+            className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[#DFD1B5] bg-[#F8F3E9] px-4 py-3 text-left transition hover:border-[#B39258] active:scale-[0.99]"
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#143B2B] text-[#D7BD8A]">
+                <Film className="h-4 w-4 stroke-[1.7]" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[13px] font-medium text-[#143B2B]">
+                  {isFr ? 'Créer une vidéo souvenir' : 'Create a souvenir video'}
+                </p>
+                <p className="truncate text-[11px] font-light text-[#5F7067]">
+                  {isFr
+                    ? 'Storyboard IA + vos photos & clips · montage 100 % privé'
+                    : 'AI storyboard + your photos & clips · 100% private'}
+                </p>
+              </div>
+            </div>
+            <span className="shrink-0 rounded-full bg-[#143B2B] px-2.5 py-1 text-[11px] font-medium text-[#FAF8F4]">
+              {isFr ? 'Studio' : 'Studio'}
+            </span>
+          </button>
+
           {/* Global Trip Map */}
           {hasCoords && (
             <div className="space-y-1.5">
@@ -642,6 +673,10 @@ export function TripRecapModal({ open, onClose }: TripRecapModalProps) {
           )}
         </div>
       </div>
+      <SouvenirVideoModal
+        open={videoModalOpen}
+        onClose={() => setVideoModalOpen(false)}
+      />
     </div>,
     document.body
   );

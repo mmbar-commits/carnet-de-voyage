@@ -995,6 +995,83 @@ export async function generateTripRecapRemote(
   };
 }
 
+export interface VideoStoryboardScene {
+  dayNumber: number;
+  dayLabel: string;
+  title: string;
+  caption: string;
+  mediaHint: 'photo' | 'video';
+}
+
+export async function generateVideoStoryboardRemote(
+  payload: TripRecapRequestPayload
+): Promise<VideoStoryboardScene[]> {
+  const client = await getSupabaseClient();
+  const isFr = payload.language === 'fr';
+  if (!client) {
+    throw new Error(
+      isFr
+        ? 'Connexion Supabase requise pour le storyboard IA.'
+        : 'Supabase connection is required for AI storyboard.'
+    );
+  }
+
+  const { data, error } = await client.functions.invoke<{
+    scenes?: Partial<VideoStoryboardScene>[];
+    error?: string;
+    message?: string;
+  }>('ai-journal', {
+    body: {
+      mode: 'video_storyboard',
+      ...payload,
+    },
+  });
+
+  if (error) {
+    let serverMsg = '';
+    const ctx = (error as { context?: Response }).context;
+    if (ctx && typeof ctx.json === 'function') {
+      try {
+        const errBody = (await ctx.json()) as { message?: string; error?: string };
+        serverMsg = errBody.message || errBody.error || '';
+      } catch {
+        // ignore
+      }
+    }
+    if (serverMsg) throw new Error(serverMsg);
+    throw new Error(
+      error.message || (isFr ? 'Erreur lors du storyboard IA.' : 'AI storyboard failed.')
+    );
+  }
+
+  const rawScenes = Array.isArray(data?.scenes) ? data.scenes : [];
+  const scenes: VideoStoryboardScene[] = rawScenes
+    .map((sc, idx) => ({
+      dayNumber:
+        typeof sc.dayNumber === 'number' && Number.isFinite(sc.dayNumber)
+          ? Math.max(1, Math.round(sc.dayNumber))
+          : idx + 1,
+      dayLabel:
+        typeof sc.dayLabel === 'string' && sc.dayLabel.trim()
+          ? sc.dayLabel.trim()
+          : isFr
+            ? `J${idx + 1}`
+            : `Day ${idx + 1}`,
+      title: typeof sc.title === 'string' ? sc.title.trim() : '',
+      caption: typeof sc.caption === 'string' ? sc.caption.trim() : '',
+      mediaHint: sc.mediaHint === 'video' ? ('video' as const) : ('photo' as const),
+    }))
+    .filter((sc) => sc.title.length > 0);
+
+  if (scenes.length === 0) {
+    throw new Error(
+      data?.message ||
+        (isFr ? 'Réponse IA incomplète. Réessayez.' : 'Incomplete AI response. Please try again.')
+    );
+  }
+  return scenes;
+}
+
 // ---------------------------------------------------------------------------
 // Web Push Subscriptions & Trip Invite Notifications
 // ---------------------------------------------------------------------------

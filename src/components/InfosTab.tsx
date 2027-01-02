@@ -9,6 +9,7 @@ import {
   Check,
   CheckSquare,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Coins,
   Copy,
@@ -55,6 +56,7 @@ import { UI_TEXT } from '../i18n/translations';
 import { useTrip } from '../store/TripContext';
 import { FlightsCard } from './FlightsCard';
 import { TripRecapModal } from './TripRecapModal';
+import { useModalBackHandler } from '../utils/backNavigation';
 import {
   getExistingPushSubscription,
   getNotificationPermission,
@@ -205,6 +207,11 @@ export function InfosTab() {
 
   const t = UI_TEXT[lang];
   const [recapOpen, setRecapOpen] = useState(false);
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
+  const selectedMember = selectedMemberId
+    ? tripMembers.find((m) => m.id === selectedMemberId) ?? null
+    : null;
+  useModalBackHandler(Boolean(selectedMember), () => setSelectedMemberId(null));
   const locale = lang === 'fr' ? 'fr-FR' : 'en-GB';
   const isLondon = Boolean(state.meta.isLondonDefault);
 
@@ -2846,106 +2853,139 @@ export function InfosTab() {
                           {t.auth.membersHeading} ({tripMembers.length})
                         </p>
 
-                        <ul className="divide-y divide-[#F2EDE4] rounded-xl border border-[#ECE7DE] bg-[#FDFCF9] px-3">
-                          {tripMembers.map((member) => {
-                            const isLastAdmin =
-                              member.role === 'admin' && adminCount <= 1;
+                        {(() => {
+                          const roleRank: Record<MemberRole, number> = {
+                            admin: 0,
+                            editor: 1,
+                            viewer: 2,
+                          };
+                          const sorted = [...tripMembers].sort((a, b) => {
+                            const diff = roleRank[a.role] - roleRank[b.role];
+                            return diff !== 0 ? diff : a.email.localeCompare(b.email);
+                          });
+                          const teamMembers = sorted.filter((m) => m.role !== 'viewer');
+                          const viewerMembers = sorted.filter((m) => m.role === 'viewer');
+
+                          const renderMemberRow = (member: (typeof tripMembers)[number]) => {
+                            const emailNorm = member.email.trim().toLowerCase();
+                            const initial = (emailNorm[0] || '?').toUpperCase();
+                            const isActive = Boolean(member.userId);
+                            const budgetHidden =
+                              member.role !== 'admin' &&
+                              ((state.hiddenBudgetEmails ?? []).some(
+                                (e) => e.trim().toLowerCase() === emailNorm
+                              ) ||
+                                (member.role === 'viewer' &&
+                                  Boolean(state.hideBudgetForViewers)));
+                            const roleBadge =
+                              member.role === 'admin'
+                                ? {
+                                    label: t.auth.adminRole,
+                                    cls: 'bg-[#143B2B] text-[#FAF8F4]',
+                                  }
+                                : member.role === 'editor'
+                                  ? {
+                                      label: t.auth.editorRole,
+                                      cls: 'border border-[#B39258]/50 bg-[#F8F3E9] text-[#143B2B]',
+                                    }
+                                  : {
+                                      label: lang === 'fr' ? 'Lecteur' : 'Viewer',
+                                      cls: 'bg-[#F3EFE7] text-[#5F7067]',
+                                    };
+
                             return (
-                              <li
-                                key={member.id}
-                                className="flex items-center justify-between gap-2 py-2.5"
-                              >
-                                <div className="min-w-0">
-                                  <p className="truncate text-[12.5px] font-normal text-[#143B2B]">
-                                    {member.email}
-                                  </p>
-                                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                                    <p className="text-[10.5px] font-light text-[#5F7067]">
-                                      {member.userId
+                              <li key={member.id}>
+                                <button
+                                  type="button"
+                                  id={`member-row-${member.id}`}
+                                  onClick={() => setSelectedMemberId(member.id)}
+                                  className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition hover:bg-[#FAF8F4] active:bg-[#F5F1E8]"
+                                >
+                                  <span
+                                    aria-hidden="true"
+                                    className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#ECE7DE] bg-[#FAF8F4] text-[11px] font-medium text-[#143B2B]"
+                                  >
+                                    {initial}
+                                    <span
+                                      title={
+                                        isActive
+                                          ? t.auth.activeStatus
+                                          : t.auth.pendingStatus
+                                      }
+                                      className={`absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full ring-[1.5px] ring-white ${
+                                        isActive ? 'bg-[#2D7A53]' : 'bg-[#D4A853]'
+                                      }`}
+                                    />
+                                  </span>
+
+                                  <div className="min-w-0 flex-1">
+                                    <p className="truncate text-[12.5px] font-normal leading-snug text-[#143B2B]">
+                                      {member.email}
+                                    </p>
+                                    <p className="text-[10px] font-light text-[#5F7067]">
+                                      {isActive
                                         ? t.auth.activeStatus
                                         : t.auth.pendingStatus}
                                     </p>
-                                    {member.role !== 'admin' && (() => {
-                                      const emailNorm = member.email.trim().toLowerCase();
-                                      const budgetHidden =
-                                        (state.hiddenBudgetEmails ?? []).some(
-                                          (e) => e.trim().toLowerCase() === emailNorm
-                                        ) ||
-                                        (member.role === 'viewer' &&
-                                          Boolean(state.hideBudgetForViewers));
-                                      return (
-                                        <button
-                                          type="button"
-                                          id={`member-budget-toggle-${member.id}`}
-                                          onClick={() =>
-                                            setMemberBudgetHidden(
-                                              member.email,
-                                              !budgetHidden
-                                            )
-                                          }
-                                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
-                                            budgetHidden
-                                              ? 'border-[#7C2D36]/25 bg-[#FCF5F5] text-[#7C2D36]'
-                                              : 'border-[#ECE7DE] bg-white text-[#5F7067] hover:border-[#B39258] hover:text-[#143B2B]'
-                                          }`}
-                                        >
-                                          {budgetHidden ? (
-                                            <>
-                                              <EyeOff className="h-2.5 w-2.5 stroke-[1.8]" />
-                                              <span>
-                                                {lang === 'fr'
-                                                  ? 'Budget masqué'
-                                                  : 'Budget hidden'}
-                                              </span>
-                                            </>
-                                          ) : (
-                                            <>
-                                              <Eye className="h-2.5 w-2.5 stroke-[1.7] text-[#B39258]" />
-                                              <span>
-                                                {lang === 'fr'
-                                                  ? 'Budget visible'
-                                                  : 'Budget visible'}
-                                              </span>
-                                            </>
-                                          )}
-                                        </button>
-                                      );
-                                    })()}
                                   </div>
-                                </div>
 
-                                <div className="flex shrink-0 items-center gap-1.5">
-                                  <select
-                                    aria-label={`Role for ${member.email}`}
-                                    value={member.role}
-                                    disabled={isLastAdmin}
-                                    onChange={(e) =>
-                                      void changeMemberRole(
-                                        member.id,
-                                        e.target.value as MemberRole
-                                      )
-                                    }
-                                    className="rounded-lg border border-[#ECE7DE] bg-white px-2 py-1 text-[11px] font-normal text-[#143B2B] disabled:opacity-50"
-                                  >
-                                    <option value="admin">{t.auth.adminRole}</option>
-                                    <option value="editor">{t.auth.editorRole}</option>
-                                    <option value="viewer">{t.auth.viewerRole}</option>
-                                  </select>
-                                  {!isLastAdmin && (
-                                    <button
-                                      type="button"
-                                      onClick={() => void removeMember(member.id)}
-                                      aria-label={t.delete}
-                                      className="p-1 text-[#5F7067]/60 hover:text-[#7C2D36]"
+                                  <div className="flex shrink-0 items-center gap-1.5">
+                                    {budgetHidden && (
+                                      <span
+                                        title={
+                                          lang === 'fr'
+                                            ? 'Budget masqué'
+                                            : 'Budget hidden'
+                                        }
+                                        className="flex h-5 w-5 items-center justify-center rounded-full bg-[#FCF5F5] text-[#7C2D36]"
+                                      >
+                                        <EyeOff className="h-3 w-3 stroke-[1.8]" />
+                                      </span>
+                                    )}
+                                    <span
+                                      className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${roleBadge.cls}`}
                                     >
-                                      <Trash2 className="h-3.5 w-3.5 stroke-[1.5]" />
-                                    </button>
-                                  )}
-                                </div>
+                                      {roleBadge.label}
+                                    </span>
+                                    <ChevronRight className="h-3.5 w-3.5 text-[#B39258]/70" />
+                                  </div>
+                                </button>
                               </li>
                             );
-                          })}
-                        </ul>
+                          };
+
+                          return (
+                            <div className="space-y-3">
+                              {teamMembers.length > 0 && (
+                                <div className="space-y-1">
+                                  {viewerMembers.length > 0 && (
+                                    <p className="px-1 text-[10px] font-medium uppercase tracking-[0.14em] text-[#5F7067]">
+                                      {lang === 'fr'
+                                        ? 'Admin & Éditeurs'
+                                        : 'Admin & Editors'}{' '}
+                                      · {teamMembers.length}
+                                    </p>
+                                  )}
+                                  <ul className="divide-y divide-[#F2EDE4] overflow-hidden rounded-xl border border-[#ECE7DE] bg-white">
+                                    {teamMembers.map(renderMemberRow)}
+                                  </ul>
+                                </div>
+                              )}
+
+                              {viewerMembers.length > 0 && (
+                                <div className="space-y-1">
+                                  <p className="px-1 text-[10px] font-medium uppercase tracking-[0.14em] text-[#5F7067]">
+                                    {lang === 'fr' ? 'Lecteurs' : 'Viewers'} ·{' '}
+                                    {viewerMembers.length}
+                                  </p>
+                                  <ul className="divide-y divide-[#F2EDE4] overflow-hidden rounded-xl border border-[#ECE7DE] bg-white">
+                                    {viewerMembers.map(renderMemberRow)}
+                                  </ul>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
 
                         {/* Invite new member */}
                         <form
@@ -3899,6 +3939,198 @@ export function InfosTab() {
       </div>
 
       <TripRecapModal open={recapOpen} onClose={() => setRecapOpen(false)} />
+
+      {/* Member Settings Drawer Popup */}
+      {selectedMember &&
+        (() => {
+          const isLastAdmin =
+            selectedMember.role === 'admin' && adminCount <= 1;
+          const emailNorm = selectedMember.email.trim().toLowerCase();
+          const initial = (emailNorm[0] || '?').toUpperCase();
+          const isActive = Boolean(selectedMember.userId);
+          const budgetHidden =
+            selectedMember.role !== 'admin' &&
+            ((state.hiddenBudgetEmails ?? []).some(
+              (e) => e.trim().toLowerCase() === emailNorm
+            ) ||
+              (selectedMember.role === 'viewer' &&
+                Boolean(state.hideBudgetForViewers)));
+
+          return createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="fixed inset-0 z-[70] flex items-end justify-center bg-[#143B2B]/40 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setSelectedMemberId(null);
+              }}
+            >
+              <div
+                className="flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-[#E7E2D8] bg-[#FAF8F4] shadow-2xl sm:rounded-3xl"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {/* Header */}
+                <div className="border-b border-[#ECE7DE] bg-white px-5 pt-2.5 pb-4 sm:pt-4">
+                  <div className="mb-2.5 flex justify-center sm:hidden">
+                    <span className="h-1 w-10 rounded-full bg-[#D8CEBE]" />
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#ECE7DE] bg-[#FAF8F4] text-[14px] font-medium text-[#143B2B]">
+                        {initial}
+                        <span
+                          className={`absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full ring-2 ring-white ${
+                            isActive ? 'bg-[#2D7A53]' : 'bg-[#D4A853]'
+                          }`}
+                        />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-[14px] font-medium text-[#143B2B]">
+                          {selectedMember.email}
+                        </p>
+                        <p className="text-[11.5px] font-light text-[#5F7067]">
+                          {isActive ? t.auth.activeStatus : t.auth.pendingStatus}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMemberId(null)}
+                      aria-label={lang === 'fr' ? 'Fermer' : 'Close'}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#ECE7DE] bg-[#FAF8F4] text-[#5F7067] hover:text-[#143B2B]"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Body */}
+                <div className="space-y-4 overflow-y-auto px-5 py-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+                  {/* Role selector */}
+                  <div className="space-y-2">
+                    <p className="text-[10.5px] font-medium uppercase tracking-[0.16em] text-[#8F7038]">
+                      {lang === 'fr' ? 'Rôle dans le voyage' : 'Trip role'}
+                    </p>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          ['admin', t.auth.adminRole],
+                          ['editor', t.auth.editorRole],
+                          ['viewer', lang === 'fr' ? 'Lecteur' : 'Viewer'],
+                        ] as const
+                      ).map(([roleVal, roleLbl]) => {
+                        const active = selectedMember.role === roleVal;
+                        return (
+                          <button
+                            key={roleVal}
+                            type="button"
+                            disabled={isLastAdmin}
+                            onClick={() =>
+                              void changeMemberRole(selectedMember.id, roleVal)
+                            }
+                            className={`rounded-xl border py-2.5 text-[12px] font-medium transition disabled:opacity-50 ${
+                              active
+                                ? 'border-[#143B2B] bg-[#143B2B] text-[#FAF8F4]'
+                                : 'border-[#ECE7DE] bg-white text-[#5F7067] hover:border-[#B39258]'
+                            }`}
+                          >
+                            {roleLbl}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="text-[11px] font-light text-[#5F7067]">
+                      {isLastAdmin
+                        ? lang === 'fr'
+                          ? 'Dernier administrateur du voyage : nommez un autre Admin avant de changer ce rôle.'
+                          : 'Last trip admin: promote another Admin before changing this role.'
+                        : selectedMember.role === 'admin'
+                          ? lang === 'fr'
+                            ? 'Accès complet : modifie le voyage et gère les membres.'
+                            : 'Full access: edits trip and manages members.'
+                          : selectedMember.role === 'editor'
+                            ? lang === 'fr'
+                              ? 'Peut ajouter et modifier le planning, le journal et les envies.'
+                              : 'Can add and edit planning, journal, and ToDo.'
+                            : lang === 'fr'
+                              ? 'Peut consulter le voyage sans le modifier.'
+                              : 'Can view the trip without editing.'}
+                    </p>
+                  </div>
+
+                  {/* Budget access switch (non-admin) */}
+                  {selectedMember.role !== 'admin' && (
+                    <button
+                      type="button"
+                      id={`member-drawer-budget-toggle-${selectedMember.id}`}
+                      role="switch"
+                      aria-checked={!budgetHidden}
+                      onClick={() =>
+                        setMemberBudgetHidden(selectedMember.email, !budgetHidden)
+                      }
+                      className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[#ECE7DE] bg-white px-4 py-3 text-left"
+                    >
+                      <div className="min-w-0">
+                        <p className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#143B2B]">
+                          {budgetHidden ? (
+                            <EyeOff className="h-3.5 w-3.5 text-[#7C2D36]" />
+                          ) : (
+                            <Eye className="h-3.5 w-3.5 text-[#B39258]" />
+                          )}
+                          <span>
+                            {lang === 'fr' ? 'Accès au Budget' : 'Budget access'}
+                          </span>
+                        </p>
+                        <p className="mt-0.5 text-[11px] font-light text-[#5F7067]">
+                          {budgetHidden
+                            ? lang === 'fr'
+                              ? 'Onglet Budget et montants masqués pour ce membre.'
+                              : 'Budget tab and amounts are hidden for this member.'
+                            : lang === 'fr'
+                              ? 'Ce membre peut consulter le Budget et les dépenses.'
+                              : 'This member can view Budget and expenses.'}
+                        </p>
+                      </div>
+                      <span
+                        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                          !budgetHidden ? 'bg-[#143B2B]' : 'bg-[#D8CEBC]'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
+                            !budgetHidden ? 'translate-x-5.5' : 'translate-x-0.5'
+                          }`}
+                        />
+                      </span>
+                    </button>
+                  )}
+
+                  {/* Remove member */}
+                  {!isLastAdmin && (
+                    <button
+                      type="button"
+                      id={`member-drawer-remove-${selectedMember.id}`}
+                      onClick={() => {
+                        void removeMember(selectedMember.id);
+                        setSelectedMemberId(null);
+                      }}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-[#7C2D36]/20 bg-[#FCF5F5] py-3 text-[12.5px] font-medium text-[#7C2D36]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5 stroke-[1.6]" />
+                      <span>
+                        {lang === 'fr'
+                          ? 'Retirer du voyage'
+                          : 'Remove from trip'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>,
+            document.body
+          );
+        })()}
     </section>
   );
 }
